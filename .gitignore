@@ -68,3 +68,6 @@ backend/data/cache/
 *.duckdb.wal
 chroma/
 .chroma/
+
+# Claude Code local config
+.claude/
