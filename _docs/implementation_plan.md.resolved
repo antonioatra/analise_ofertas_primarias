@@ -1,0 +1,105 @@
+# Plano de Implementação: Backend & Core Engine
+
+Este plano delineia a estratégia técnica para dar vida à malha de dados, motor financeiro e agentes de Inteligência Artificial da plataforma "Radar de Decisões de Mercado". O foco agora é construir o cérebro que abastece o frontend já prototipado.
+
+## Tech Stack Confirmation
+A stack final adotada para desenvolvimento é **fixa** — não trocar:
+1. **Framework Web (Frontend)**: Next.js 16 (App Router) + React 19 + TypeScript.
+2. **Bibliotecas Visuais**: Recharts (gráficos), lucide-react (ícones), CSS variables (sem Tailwind, sem UI kit).
+3. **Framework Web / API (Backend)**: FastAPI (Python).
+4. **Banco de Dados**: PostgreSQL com `pgvector`.
+5. **Provedor LLM**: 100% Código Aberto Local (Custo Zero por token).
+   - Motores Locais: Ollama ou LM Studio.
+   - Orquestração: LangGraph para agentes com estado (Stateful).
+   - Wrappers: `langchain-ollama` (preferido) ou `langchain-community.ChatOllama` (legado).
+   - Modelos recomendados em 2026: Qwen 2.5 Coder (melhor para agentes/código), Llama 3/4, ou SmolLM3 (para respostas ultra-rápidas locais).
+
+### Notas críticas — Next.js 16
+> **Ler antes de escrever código:** `node_modules/next/dist/docs/01-app/`. As convenções do Next 16 NÃO são as mesmas que apareceriam em training data antiga.
+
+- `params` e `searchParams` em `page.tsx` agora são `Promise` — **devem ser awaited**.
+- Server Components por padrão; só marcar `'use client'` em componentes que usam state, hooks ou event handlers.
+- Navegação interna sempre via `next/link` (`<Link>`), nunca `<a href>` — perda de prefetch e CSR.
+- Route Handlers vão em `app/<rota>/route.ts` exportando `GET/POST/...`.
+- `usePathname` funciona normalmente em client component sem precisar do hack de `mounted`.
+
+---
+
+## Proposed Changes
+
+Propomos a criação de um repositório isolado (ou pasta `backend/` no monorepo) dividida nos 4 domínios de squad detalhados na arquitetura.
+
+### 1. Ingestion Layer (Camada de Ingestão)
+#### [NEW] `backend/ingestion/spiders.py`
+Scrapers resilientes (usando Scrapy ou Playwright) agendados para coletar as "safras" de dados brutas diariamente.
+#### [NEW] `backend/ingestion/parser_llm.py`
+Utilitário para extração de extrema complexidade (ex: ler lâminas em PDF) utilizando estruturação em JSON via LLM.
+
+---
+### 2. Core Fin-Math Engine (Motor Matemático Central)
+Esta é a Single Source of Truth do sistema.
+#### [NEW] [backend/core/math_engine.py](file:///c:/Users/User/Documents/case/backend/core/math_engine.py)
+- Rotinas rigorosas de conversões temporais (Dias Úteis, Corridos) para vértices padrão da curva DI.
+- Conversor universal para Taxa Efetiva Anual (TEA).
+#### [NEW] `backend/core/normalizer.py`
+Transforma a massa caótica que chega da Ingestão no grid que o frontend espera consumir (estrutura [Oferta](file:///c:/Users/User/Documents/case/src/data/mockData.ts)).
+#### [NEW] `backend/core/mock_data.py`
+Espelho Python do `src/data/mockData.ts` (mesma assinatura de campos) para destrancar o desenvolvimento da API antes do pipeline de ingestão real estar online.
+
+---
+### 3. ML & Explainable AI (Squad de IA Preditiva)
+#### [NEW] `backend/ml/opportunity_scorer.py`
+Modelos de isolation forest / scores estáticos que determinam se a oferta é [Quente, Morna, Fria].
+#### [NEW] `backend/ml/xai_explainer.py`
+Implementa SHAP (SHapley Additive exPlanations) ou algoritmos focados em finanças para quebrar as predições nas barras exatas do gráfico Waterfall que o Frontend lê (Fator Risco, Fator Prazo, Spread, Base Curva).
+
+---
+### 4. AI Agents & API (Camada Abstrata Cognitiva - LangGraph & Ollama)
+#### [NEW] [backend/agents/router_agent.py](file:///c:/Users/User/Documents/case/backend/agents/router_agent.py)
+Implementação via `LangGraph` (arquitetura de StateGraph) utilizando `ChatOllama` para orquestração de múltiplos passos estatais, zerando custos por token. Modelos integrados: Qwen 2.5 Coder ou Llama.
+#### [NEW] `backend/agents/sql_agent.py`
+Text-to-SQL Agent especializado com `ChatOllama` que lê do PostgreSQL normalizado para gerar ferramentas e analisar bancos de dados localmente.
+#### [NEW] [backend/api/main.py](file:///c:/Users/User/Documents/case/backend/api/main.py)
+Aplicação FastAPI expondo endpoints REST:
+- `GET  /api/v1/market/screener` — Lista de ofertas com filtros opcionais (`?produto=&risco=`).
+- `GET  /api/v1/market/insights` — Cenário macro + termômetro IA + curva DI para o Dashboard.
+- `GET  /api/v1/offer/{id}/xai` — Decomposição XAI (waterfall) + síntese LLM + histórico 12m.
+- `POST /api/v1/chat` — Co-Piloto (resposta JSON simples).
+- `GET  /api/v1/chat/stream?q=...&context=...` — Co-Piloto streaming via SSE (Server-Sent Events) para feeling de typing real.
+
+---
+
+## Dependências do backend
+`backend/requirements.txt` precisa:
+```
+fastapi==0.111.0
+uvicorn==0.30.1
+pydantic==2.7.4
+langchain==0.2.6
+langchain-community==0.2.6
+langchain-core==0.2.11
+langchain-ollama==0.1.0       # << novo: client moderno do Ollama
+langgraph==0.1.5              # << novo: orquestração StateGraph
+psycopg2-binary==2.9.9
+sqlalchemy==2.0.31
+python-dotenv==1.0.1
+sse-starlette==2.1.0          # << novo: streaming SSE para o /chat/stream
+```
+
+---
+
+## Verification Plan
+
+### Automated Tests
+1. **Unitary Fin-Math Validation:**
+   Iremos rodar simulações exaustivas contra o [math_engine.py](file:///c:/Users/User/Documents/case/backend/core/math_engine.py) validando na sétima casa decimal o espelho do cálculo do Banco Central para garantir que taxas de IPCA+ ou pré-fixadas batam e não existam anomalias financeiras.
+   ```bash
+   pytest tests/core/test_math_engine.py -v
+   ```
+2. **LangChain Agent Simulator:**
+   Garantiremos que o Router de IA nunca erre de ferramenta (ex: perguntar de tabela de juros e ele tentar abrir a web ao invés do banco local).
+
+### Manual Verification
+1. Ligar o servidor backend (uvicorn).
+2. Ligar o Frontend que já construímos. Definir `NEXT_PUBLIC_API_URL=http://localhost:8000` em `.env.local` para que as páginas consumam a API real ao invés do mock.
+3. Validar se o Waterfall Chart carrega as quebras matemáticas de XAI reais derivadas dos modelos de Python. O Dashboard e o Co-Piloto devem se falar organicamente.

@@ -1,0 +1,56 @@
+# Interface da Solução (Frontend Design)
+
+## Princípio Central
+
+> **"Interface orientada a decisão, não visualização"**
+
+O foco do front-end não é ser um "depósito de tabelas", mas sim um **Radar de Decisões de Mercado**. O usuário não deve ter que fazer contas de cabeça. A UI fará o levantamento (heavy-lifting) de apontar a métrica chave e as justificativas dadas pelo motor de XAI (Explainable AI) e Agentes LLM.
+
+---
+
+## Estrutura de Páginas e Fluxo
+
+A solução comportará **4 telas principais**, formando um fluxo focado desde o macro (o que está acontecendo no mercado) ao micro (essa oferta específica presta?).
+
+### Fluxo do Usuário
+`Dashboard de Cenário Macro` ➡️ `Screener de Mercado` ➡️ `Análise de Oferta Isolada` ➡️ `Tomada de Decisão`
+
+### 1. Dashboard de Cenário Macro (Cockpit)
+
+**Objetivo:** Mostrar o *Time & Temperature* das finanças macro, para situar a tomada de decisão no cenário correto.
+*   **Display / Widgets:**
+    *   **Termômetro de Mercado:** Resumo gerado pelo LLM Macro (ex: "Semana de alta volatilidade, SELIC retrai no curto mas expectativas de médio prazo são expansionistas").
+    *   **Trend Highlights:** Cards com destaques algorítmicos. "As taxas de Crédito Pessoal Automotivo caíram 1.5% na média nas últimas 48h".
+    *   **Radar de Anomalias:** Lista resumida (top 3) das ofertas mais fora da curva atual (ex: Instituição C ofertando taxa muito abaixo de sua média).
+
+### 2. Comparador de Ofertas (Screener de Mercado)
+
+**Objetivo:** Exibir a gama de produtos unificados, com fácil filtro cruzado pelas variáveis já normalizadas. É o coração investigativo do produto.
+*   **Display / Componentes:**
+    *   **Painel de Filtros Inteligentes:** Prazos (dia, mês, ano - convertido localmente pro usuário, normalizado no backend), Produto, Risco.
+    *   **Tabela Relativa:** Em vez de só mostrar "Taxa: 14% a.a", a coluna mostra: `Taxa: 14% a.a` `(+2% spread vs Média)`. Com indicadores de cor (verde para taxas mais amigáveis, vermelho para acréscimos severos).
+    *   **Score de Oportunidade:** Uma barra única condensando prazo vs risco vs desconto de mercado.
+    *   **Gatilho de Ação:** Clicar na oferta abre a Análise Isolada.
+
+### 3. Raio-X da Oferta (Análise Isolada & XAI - CRÍTICO)
+
+**Objetivo:** O módulo onde o processo de Explainable AI (XAI) e o Motor LLM brilham. Explica didaticamente *por quê* o preço daquela oferta está onde está.
+*   **Display / Componentes:**
+    *   **Sintética do LLM (Topo):** Um pequeno parágrafo natural: "Comparado ao cenário base, a Instituição Y aplicou essa taxa essencialmente por considerar seu perfil de prazo estendido perigoso e alinhou aumentos da inflação das últimas 2 semanas."
+    *   **Gráfico de Cascata Explainer (Waterfall Chart - XAI):** Visualização chave de explicação macroeconômica. Mostra visualmente o caminho do motor de ML.
+        *   Barra 1: Taxa Base Mercado (ex: 10%)
+        *   Barra 2 (+): Fator Prêmio de Risco Institucional (+2%)
+        *   Barra 3 (+): Fator Risco do Prazo de 120 dias (+1.5%)
+        *   Barra 4 (-): Fator Macro / Subsídio Setorial (-0.5%)
+        *   Resultado: Taxa Final 13%
+    *   **Histórico da Linha:** Um line-chart simples mostrando a evolução da TEA do produto específico nos últimos 3, 6, 12 meses.
+    *   **Veredito:** Classificação binária do modelo: "Oferta Quente / Oferta Fria".
+
+### 4. Chat Analítico Co-Piloto (Aba Lateral / Modal)
+
+**Objetivo:** Acesso direto à rede multi-agentes para navegação agnóstica ou dúvidas sob demanda.
+*   **Display / Componentes:**
+    *   Sempre presente no canto inferior/lateral.
+    *   Aceita prompts complexos: *"Por que o Itaú aumentou a taxa mas o Bradesco reduziu no início da semana para veículos?"*
+    *   O Agente entende o contexto da tela em que você está (se estiver no Raio-X do Banco X, ele assumirá o banco X no core prompt).
+    *   Responde com tabelas markdown ou gráficos diretamente renderizados no chat, ancorados em consultas via SQL-Agents.

@@ -1,0 +1,81 @@
+# Arquitetura e Workflow da Solução
+
+## 1. Arquitetura da Solução (Visão Macro)
+
+A solução foi arquitetada sob o formato de **Módulos Independentes (Microservices / Event-Driven)**, permitindo escalabilidade individual de componentes e facilitando a integração contínua. 
+
+A arquitetura está dividida em 5 grandes camadas:
+
+1.  **Camada de Ingestão de Dados (Data Ingestion)**
+    *   **Scrapers / Crawlers Service:** Microsserviços escaláveis para varrer sites de bancos.
+    *   **API Clients:** Workers dedicados para integrar APIs abertas (Open Finance, BCB).
+    *   **Doc Parser (LLM-based):** Serviço de extração que processa PDFs e documentos não estruturados usando LLM (ex: tabelas de taxas em PDF).
+    *   *(Output: Data Lake / Raw DB - S3, MongoDB)*
+
+2.  **Camada de Processamento e Normalização (Core Engine)**
+    *   **Paser & Structurer Engine:** Transforma dados brutos da Ingestão em json estruturado mínimo.
+    *   **Semantic Normalizer Engine:** O motor crítico (Etapa 3). Aplica regras estritas de domínio matemático para padronizar prazos, converter para taxa efetiva anual (TEA) e calcular scores de risco via heaurísticas e base histórica.
+    *   **Validation Gatekeeper:** Identifica anomalias matemáticas, juros abusivos fora da curva (impossíveis) e bloqueia lixo.
+    *   *(Output: Data Warehouse / Normalized Relational DB - PostgreSQL, Snowflake)*
+
+3.  **Camada Analítica e ML (Analytics & Modeling)**
+    *   **Feature Store:** Armazena métricas de mercado pré-calculadas (médias, quantis, spreads).
+    *   **Time-Series Engine:** Motor de indexação temporal para calcular tendências e quebras de padrão de cada série (instituição + produto).
+    *   **Macro Integration Layer:** Worker periódico que busca SELIC, IPCA, etc., alinhando com a timeline das taxas locais.
+    *   **ML Predictor & XAI:** Modelo que estima a taxa alvo baseada em variáveis e, crucialmente, utiliza bibliotecas como SHAP/LIME para decompor a previsão (Explainable AI - Fator Risco, Fator Prazo, Fator Macro).
+
+4.  **Camada de Inteligência e Orquestração Cognitiva (Multi-Agent LLM)**
+    *   **Router/Orchestrator Agent:** Recebe o prompt do usuário via API, quebra a intenção e orquestra a ação entre os agentes abaixo.
+    *   **Data Agent (Text-to-SQL):** Consulta o Data Warehouse para extração e agrupamento.
+    *   **Temporal & Macro Agents:** Analisa anomalias, mudanças de regime e o impacto macro.
+    *   **Synthesizer Agent:** Junta peças para devolver explicações naturais (Ex: "A taxa Subiu porque...").
+
+5.  **Camada de Entrega (Serving & Interface)**
+    *   **GraphQL / REST APIs:** Fornece endpoints (`/compare`, `/insights`, `/explain`).
+    *   **Web App (Frontend):** Dashboard orientado à decisão.
+
+---
+
+## 2. Workflow da Solução (Fluxo Operacional)
+
+O sistema possui fluxos assíncronos e síncronos:
+
+### Pipeline Contínuo (Data & ETL) - Assíncrono
+1.  **Cron / Trigger:** O Orquestrador (ex: Apache Airflow, Prefect) acorda spiders e conectores.
+2.  **Raw Ingestion:** Os módulos capturam e guardam no banco bruto. Notificam o broker (ex: Kafka / RabbitMQ) "Nova Safra de Dados".
+3.  **Streaming Processing:** A Camada de Processamento escuta a fila. Para cada novo registro: limpa, padroniza campos e roda a matemática financeira (Normalização de prazo e TEA).
+4.  **Feature Update:** Atualizações batch (1x ao dia/hora) regeram estatísticas vitais do mercado, atualizando o Feature Store.
+5.  **Analytics / ML Update:** Modelos retreinam as inferências preditivas. Tabelas de dependência temporal e explicabilidade (XAI factors) são pré-computadas.
+
+### Pipeline de Consulta (API & Intelligence) - Síncrono
+1.  **Request User:** Usuário pela interface solicita: "Qual o melhor financiamento e o que mudou na Instituição X?".
+2.  **API Gateway:** Passa req à API central.
+3.  **LLM Router:** Avalia a requisição e delega pesquisa ao Data Agent.
+4.  **Assemble Facts:** Motor de regras de ML envia a matriz de features para os Agentes; o Explainability Model devolve a distribuição exata dos fatores que justificam aquela taxa (ex: +3% risco alto, +2% SELIC subiu, base 5%).
+5.  **Response:** Geração da resposta JSON mesclando dados hard (Taxas convertidas) + strings LLM explicativas baseadas no modelo (Insights).
+
+---
+
+## 3. Divisão de Atividades (Squads/Domínios)
+
+Para implantação sistemática, a divisão deve seguir o padrão de "Arquitetura por Domínio":
+
+### Squad 1: Ingestion & Data Engineering (Etapas 1, 2 e 14)
+*   **Papel:** Construir scrapers resilientes, engenharia reversa de APIs, monitoramento de fontes.
+*   **Entregável:** Datalake com dados brutos, Data pipelines no Airflow e versionamento das fontes; alertas de quebra de captura.
+
+### Squad 2: Core Fin-Math & Data Science (Etapas 3, 4, 6 e 7)
+*   **Papel:** Dominância do negócio/finanças. Programação da matemática financeira rigorosa, unificação temporal de bases, captura de macros, engenharia de features matemáticas.
+*   **Entregável:** Normalizador determinístico 100% testado (unit tests para casos limite financeiros). Produção do repositório *Single Source of Truth* Normalizado.
+
+### Squad 3: IA Preditiva & Explainability (Etapas 5 e 8)
+*   **Papel:** Construir os modelos estatísticos (regressão, árvores) de formação de preços. Integrar métodos de Interpretabilidade (XAI).
+*   **Entregável:** API de predição e Decomposição tabular de pesos preditivos. Rotinas de detecção temporal de anomalias (Isolation Forests/Timeseries).
+
+### Squad 4: AI Agents & Backend Integration (Etapas 9, 10 e 15)
+*   **Papel:** Construir a malha multi-agentes. Engenharia de prompts guiados pelos dados do Squad 3 e APIs da camada de abstração.
+*   **Entregável:** Endpoints resilientes da plataforma e agentes performáticos e isolados (ex: LangChain/LlamaIndex frameworks).
+
+### Squad 5: Frontend & UX (Etapa 11)
+*   **Papel:** Projetar telas de tomada de decisão; não apenas tabelas visualizadoras, mas painéis guiados por recomendações da IA.
+*   **Entregável:** SPA (Single Page App) com dashboard de cenários interativo.

@@ -1,0 +1,137 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
+import { Filter, AlertCircle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+
+export default function ScreenerPage() {
+  const [ofertas, setOfertas] = useState<Oferta[]>([]);
+  const [filtroProduto, setFiltroProduto] = useState('Todos');
+  const [filtroRisco, setFiltroRisco] = useState('Todos');
+  
+  useEffect(() => {
+    setOfertas(gerar_ofertas_mercado());
+  }, []);
+
+  const produtos = ['Todos', ...Array.from(new Set(ofertas.map(o => o.produto)))];
+  const riscos = ['Todos', 'Conservador', 'Moderado', 'Arrojado'];
+
+  const filtradas = ofertas.filter(o => 
+    (filtroProduto === 'Todos' || o.produto === filtroProduto) &&
+    (filtroRisco === 'Todos' || o.perfil_risco === filtroRisco)
+  );
+
+  const mediaTaxa = filtradas.length > 0 ? (filtradas.reduce((acc, curr) => acc + curr.taxa, 0) / filtradas.length).toFixed(2) : 0;
+  const quentes = filtradas.filter(o => o.veredito === 'Quente').length;
+
+  return (
+    <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+      {/* Header */}
+      <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
+        <Filter style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+        Screener de Mercado
+      </h1>
+      <p style={{ marginBottom: '24px' }}>Comparador inteligente de ofertas — filtros cruzados e scoring de oportunidade</p>
+
+      {/* KPI Row */}
+      <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
+        <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>OFERTAS ATIVAS</div>
+          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{filtradas.length}</div>
+        </div>
+        <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>TAXA MÉDIA</div>
+          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{mediaTaxa}%</div>
+        </div>
+        <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>OPORTUNIDADES (QUENTES)</div>
+          <div style={{ fontSize: '28px', color: 'var(--success)', fontFamily: "'Space Grotesk'" }}>{quentes}</div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div style={{
+        background: 'var(--surface)',
+        padding: '24px',
+        borderRadius: '8px',
+        border: '1px solid var(--border)',
+        marginBottom: '24px',
+        display: 'flex',
+        gap: '24px'
+      }}>
+        <div style={{ flex: 1 }}>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Produto</label>
+          <select value={filtroProduto} onChange={e => setFiltroProduto(e.target.value)} style={{ width: '100%', padding: '10px', background: 'var(--background)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+            {produtos.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+        <div style={{ flex: 1 }}>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Perfil de Risco</label>
+          <select value={filtroRisco} onChange={e => setFiltroRisco(e.target.value)} style={{ width: '100%', padding: '10px', background: 'var(--background)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+            {riscos.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {/* Tabela de Ofertas */}
+      <div style={{ background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Instituição</th>
+              <th>Produto</th>
+              <th>Taxa</th>
+              <th>Prazo</th>
+              <th>Veredito</th>
+              <th>Score XAI</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtradas.slice(0, 30).map((o, i) => (
+              <tr key={i}>
+                <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{o.instituicao} <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span></td>
+                <td>{o.produto}</td>
+                <td style={{ fontFamily: "'Space Grotesk'" }}>{o.taxa}{o.unidade}</td>
+                <td>{o.prazo_label}</td>
+                <td>
+                  <span style={{
+                    padding: '4px 10px',
+                    borderRadius: '9999px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    background: o.veredito === 'Quente' ? 'rgba(78, 222, 163, 0.12)' : o.veredito === 'Morna' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                    color: o.veredito === 'Quente' ? 'var(--success)' : o.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)'
+                  }}>
+                    {o.veredito}
+                  </span>
+                </td>
+                <td>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ width: '100px', height: '6px', background: 'var(--background)', borderRadius: '3px' }}>
+                      <div style={{
+                        width: `${o.score_oportunidade}%`, height: '100%', borderRadius: '3px',
+                        background: o.score_oportunidade >= 80 ? 'var(--success)' : o.score_oportunidade >= 50 ? 'var(--warning)' : 'var(--danger)'
+                      }} />
+                    </div>
+                    <span style={{ fontSize: '13px', fontFamily: "'Space Grotesk'" }}>{o.score_oportunidade}</span>
+                  </div>
+                </td>
+                <td>
+                  <a href={`/raio-x`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '13px', border: '1px solid var(--border)', padding: '6px 12px', borderRadius: '4px' }}>
+                    Raio-X <ArrowUpRight size={14} />
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {filtradas.length > 30 && (
+          <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', borderTop: '1px solid var(--border)' }}>
+            Exibindo 30 de {filtradas.length} ofertas. Use os filtros para refinar.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
