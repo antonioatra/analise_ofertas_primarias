@@ -1,4 +1,9 @@
-// Mock Data for Radar de Decisões de Mercado (TypeScript)
+// Mock Data — Agente Inteligente de Ofertas Primárias (Case BTG Pactual)
+// Espelho do schema Pydantic em backend/core/models.py
+
+// ============================================================
+// MACRO
+// ============================================================
 
 export interface Trend {
   icone: string;
@@ -16,6 +21,12 @@ export interface Anomalia {
   severidade: 'baixo' | 'medio' | 'alto';
 }
 
+export interface EventoMacro {
+  data: string;          // ISO YYYY-MM-DD
+  nome: string;
+  relevancia: 'alta' | 'media' | 'baixa';
+}
+
 export interface CenarioMacro {
   termometro: {
     selic_atual: number;
@@ -29,6 +40,7 @@ export interface CenarioMacro {
   };
   trends: Trend[];
   anomalias: Anomalia[];
+  eventos_proximos: EventoMacro[];   // Diferencial 6 — Macro Calendar
 }
 
 export function gerar_cenario_macro(): CenarioMacro {
@@ -41,37 +53,65 @@ export function gerar_cenario_macro(): CenarioMacro {
       dolar: 5.68,
       ibovespa: "134.250",
       ibovespa_delta: 1.2,
-      resumo_ia: "Mercado operando com spread favorável para prefixados longos. Projeções indicam controle inflacionário no curto prazo, abrindo janela estatística para alocação em duration moderada."
+      resumo_ia: "Curva DI sinaliza expectativa de manutenção da SELIC no próximo COPOM. Janela favorável para debêntures incentivadas longas e CRI/CRA com lastro defensivo. CDB primário pressionado pela captação ampla nas plataformas BTG e XP."
     },
     trends: [
       {
-        icone: "🏦", categoria: "CDBs Prefixados", variacao_48h: +0.45,
-        resumo: "Prêmios em alta após dados de emprego focados no setor de serviços.",
-        sparkline: [12.0, 12.1, 12.0, 12.2, 12.3, 12.45, 12.45]
+        icone: "🏛️", categoria: "Debêntures Incentivadas", variacao_48h: +0.12,
+        resumo: "Onda de emissões IPCA+ pressiona prêmios para cima (Lei 12.431).",
+        sparkline: [6.20, 6.25, 6.30, 6.32, 6.35, 6.38, 6.42]
       },
       {
-        icone: "🌾", categoria: "Agi/LCA", variacao_48h: -0.15,
-        resumo: "Oferta abundante comprime spreads no mercado isento.",
-        sparkline: [9.5, 9.4, 9.45, 9.3, 9.2, 9.35, 9.35]
+        icone: "🏗️", categoria: "CRI / CRA", variacao_48h: -0.08,
+        resumo: "Compressão de spread frente ao secundário; lastros defensivos em alta.",
+        sparkline: [6.95, 6.92, 6.88, 6.85, 6.82, 6.80, 6.82]
       },
       {
-        icone: "🏭", categoria: "Debêntures AAA", variacao_48h: +0.20,
-        resumo: "Onda de emissões pressiona taxas para prêmios atrativos (IPCA+).",
-        sparkline: [6.1, 6.15, 6.2, 6.2, 6.25, 6.3, 6.3]
+        icone: "🏦", categoria: "CDB Pré · BTG/XP", variacao_48h: +0.05,
+        resumo: "Captação primária estável; spread amplo na ponta longa.",
+        sparkline: [12.30, 12.35, 12.40, 12.42, 12.45, 12.45, 12.50]
       },
       {
-        icone: "🏠", categoria: "LCI", variacao_48h: 0.05,
-        resumo: "Disponibilidade restrita com captações direcionadas e spread estável.",
-        sparkline: [10.1, 10.1, 10.2, 10.15, 10.15, 10.1, 10.15]
+        icone: "🏠", categoria: "LCI / LCA", variacao_48h: 0.00,
+        resumo: "Disponibilidade restrita; isenção mantém demanda firme.",
+        sparkline: [9.90, 9.95, 9.95, 10.00, 9.98, 9.95, 9.95]
       }
     ],
     anomalias: [
-      { instituicao: "Instituição C", produto: "CDB Pré 2027", taxa_display: "16.1%", descricao: "Taxa 0.8% acima da média dos pares (Campanha agressiva)", severidade: "alto" },
-      { instituicao: "Instituição F", produto: "LCI IPCA+", taxa_display: "IPCA + 7.5%", descricao: "Liquidez atípica no secundário puxou spread pra cima", severidade: "medio" },
-      { instituicao: "Instituição A", produto: "CRA Pós-Fixado", taxa_display: "128% CDI", descricao: "Oportunidade pontual de emissão corporativa curta", severidade: "baixo" }
+      {
+        instituicao: "Eletrobras (BTG · XP)",
+        produto: "Debênture Incentivada · 7y",
+        taxa_display: "IPCA+ 6.20%",
+        descricao: "-45 bps abaixo do par do setor (campanha de captação)",
+        severidade: "alto"
+      },
+      {
+        instituicao: "Suzano (BTG)",
+        produto: "CRA · 5y",
+        taxa_display: "CDI + 1.8%",
+        descricao: "Anomalia de liquidez no secundário puxou spread",
+        severidade: "medio"
+      },
+      {
+        instituicao: "Multiplan (XP)",
+        produto: "CRI · 8y",
+        taxa_display: "IPCA+ 7.30%",
+        descricao: "Spread elevado vs setor imobiliário comparável",
+        severidade: "alto"
+      }
+    ],
+    eventos_proximos: [
+      { data: "2026-05-08", nome: "Kickoff TAPI · Banco BTG Pactual", relevancia: "alta" },
+      { data: "2026-05-09", nome: "Divulgação IPCA Abril (IBGE)", relevancia: "alta" },
+      { data: "2026-05-12", nome: "COPOM (decisão SELIC)", relevancia: "alta" },
+      { data: "2026-05-14", nome: "Leilão LFT/NTN-B (Tesouro)", relevancia: "media" }
     ]
   };
 }
+
+// ============================================================
+// CURVA DI
+// ============================================================
 
 export function gerar_curva_di() {
   return [
@@ -86,108 +126,311 @@ export function gerar_curva_di() {
   ];
 }
 
+// ============================================================
+// OFERTA PRIMÁRIA
+// ============================================================
+
+export type TipoOferta =
+  | 'Debênture'
+  | 'Debênture Incentivada'
+  | 'CRI'
+  | 'CRA'
+  | 'CDB'
+  | 'LCI'
+  | 'LCA'
+  | 'LF';
+
+export type Distribuidor = 'BTG' | 'XP' | 'Itaú' | 'Bradesco' | 'Inter';
+
+export interface Lastro {
+  // Diferencial 1 — Lastro Decoder (apenas CRI/CRA)
+  devedor_principal: string;
+  concentracao_pct: number;       // 0–100
+  setor: string;
+  rating_lastro: string;
+  quality_score: number;          // 0–100
+  explicacao: string;
+}
+
 export interface Oferta {
   id: string;
-  instituicao: string;
-  produto: string;
+  // Identidade
+  instituicao: string;            // = emissor (mantido para compat com pages atuais)
+  emissor: string;                // mesmo conteúdo de instituicao; alias semântico
+  distribuidor: Distribuidor[];   // canais que oferecem (BTG, XP, ...)
+  produto: string;                // string display ("CDB Pós", "Debênture Incentivada"...)
+  tipo: TipoOferta;               // tipo canônico
+
+  // Taxa
   indexador: 'Prefixado' | 'CDI' | 'IPCA+';
   taxa: number;
-  unidade: string;
+  unidade: string;                // "%", "% CDI", etc.
+
+  // Prazo
   prazo_dias: number;
   prazo_label: string;
-  perfil_risco: "Conservador" | "Moderado" | "Arrojado";
+  prazo_meses: number;
+
+  // Risco e classificação
+  perfil_risco: 'Conservador' | 'Moderado' | 'Arrojado';
+  rating: string;
   spread_vs_media: number;
   delta_24h: number;
-  score_oportunidade: number;
-  veredito: "Quente" | "Morna" | "Fria";
-  rating: string;
-  validade_horas: number;
+  score_oportunidade: number;     // 0–100
+  veredito: 'Quente' | 'Morna' | 'Fria';
+
+  // Diferencial 3 — Janela de Reserva Inteligente
+  validade_horas: number;         // mantido para compat
+  janela_inicio: string;          // ISO YYYY-MM-DD
+  janela_fim: string;             // ISO YYYY-MM-DD
+  urgency_score: number;          // 0–100
+
+  // Diferencial 1 — Lastro Decoder (apenas CRI/CRA)
+  lastro: Lastro | null;
+
+  // Diferencial 2 — Primário ↔ Secundário
+  taxa_secundario: number | null;
+  premio_bps: number | null;      // > 0 = ágio na primária; < 0 = desconto
+
+  // Valor mínimo aplicado
+  valor_minimo: number;
+}
+
+// Catálogo restrito — foco BTG/XP + benchmark Itaú/Bradesco/Inter
+const DISTRIBUIDORES_BASE: Distribuidor[][] = [
+  ['BTG'], ['XP'], ['BTG', 'XP'],
+  ['Itaú'], ['Bradesco'], ['Inter'],
+  ['BTG', 'XP', 'Itaú'], ['BTG', 'Bradesco'],
+];
+
+// Emissores reais (mistura de empresas com debêntures/CRIs/CRAs ativos +
+// distribuidores como emissores de CDB/LCI/LCA/LF)
+const EMISSORES = {
+  Debênture: ['Eletrobras', 'Vale', 'Petrobras', 'Sabesp', 'Klabin', 'Ambev'],
+  'Debênture Incentivada': ['Eletrobras', 'CCR', 'Engie Brasil', 'Taesa', 'Eneva', 'Equatorial'],
+  CRI: ['Multiplan', 'JHSF', 'Iguatemi', 'Cyrela', 'BR Properties', 'Helbor'],
+  CRA: ['Suzano', 'JBS', 'Marfrig', 'Raízen', 'BRF', 'Cosan'],
+  CDB: ['BTG Pactual', 'XP', 'Itaú Unibanco', 'Bradesco', 'Banco Inter'],
+  LCI: ['BTG Pactual', 'XP', 'Itaú Unibanco', 'Bradesco', 'Banco Inter'],
+  LCA: ['BTG Pactual', 'XP', 'Itaú Unibanco', 'Bradesco', 'Banco Inter'],
+  LF: ['BTG Pactual', 'Itaú Unibanco', 'Bradesco'],
+} as const;
+
+const PRODUTOS = [
+  { tipo: 'Debênture' as TipoOferta, indexador: 'IPCA+' as const, min: 6.5, max: 8.5, uni: '%' },
+  { tipo: 'Debênture' as TipoOferta, indexador: 'CDI' as const, min: 105, max: 130, uni: '% CDI' },
+  { tipo: 'Debênture Incentivada' as TipoOferta, indexador: 'IPCA+' as const, min: 5.8, max: 7.5, uni: '%' },
+  { tipo: 'CRI' as TipoOferta, indexador: 'IPCA+' as const, min: 6.5, max: 8.0, uni: '%' },
+  { tipo: 'CRI' as TipoOferta, indexador: 'CDI' as const, min: 100, max: 125, uni: '% CDI' },
+  { tipo: 'CRA' as TipoOferta, indexador: 'IPCA+' as const, min: 6.0, max: 7.8, uni: '%' },
+  { tipo: 'CRA' as TipoOferta, indexador: 'CDI' as const, min: 100, max: 122, uni: '% CDI' },
+  { tipo: 'CDB' as TipoOferta, indexador: 'Prefixado' as const, min: 12.0, max: 16.5, uni: '%' },
+  { tipo: 'CDB' as TipoOferta, indexador: 'CDI' as const, min: 100, max: 130, uni: '% CDI' },
+  { tipo: 'CDB' as TipoOferta, indexador: 'IPCA+' as const, min: 5.5, max: 8.5, uni: '%' },
+  { tipo: 'LCI' as TipoOferta, indexador: 'CDI' as const, min: 88, max: 102, uni: '% CDI' },
+  { tipo: 'LCA' as TipoOferta, indexador: 'CDI' as const, min: 85, max: 100, uni: '% CDI' },
+  { tipo: 'LF' as TipoOferta, indexador: 'CDI' as const, min: 95, max: 110, uni: '% CDI' },
+];
+
+const SETORES_LASTRO: Record<string, string[]> = {
+  CRI: ['Imobiliário Residencial', 'Imobiliário Comercial', 'Shopping Centers', 'Logística'],
+  CRA: ['Papel & Celulose', 'Frigoríficos', 'Etanol/Açúcar', 'Grãos', 'Aves & Suínos'],
+};
+
+function gerarLastro(tipo: TipoOferta, devedor: string): Lastro | null {
+  if (tipo !== 'CRI' && tipo !== 'CRA') return null;
+  const setores = SETORES_LASTRO[tipo] || [];
+  const setor = setores[Math.floor(Math.random() * setores.length)];
+  const concentracao = Math.random() > 0.6 ? 100 : Number((60 + Math.random() * 35).toFixed(0));
+  const ratings = ['AAA', 'AA+', 'AA', 'AA-', 'A+', 'A', 'BBB+', 'BB+'];
+  const rating_lastro = ratings[Math.floor(Math.random() * ratings.length)];
+  const quality_score = Number((50 + Math.random() * 45).toFixed(0));
+  return {
+    devedor_principal: devedor,
+    concentracao_pct: concentracao,
+    setor,
+    rating_lastro,
+    quality_score,
+    explicacao:
+      concentracao === 100
+        ? `Devedor único (${devedor}). Concentração total — risco idiossincrático elevado, compensado pelo rating ${rating_lastro}.`
+        : `Pool diversificado liderado por ${devedor} (${concentracao}%). Setor ${setor}.`,
+  };
+}
+
+function dataIsoFutura(diasAFrente: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + diasAFrente);
+  return d.toISOString().slice(0, 10);
 }
 
 export function gerar_ofertas_mercado(): Oferta[] {
-  const bancos_base = ["Banco Alpha", "Instituição Beta", "Gamma Bank", "Delta Invest", "Banco Ômega", "Master Corp", "CrediMax", "Santander", "Itaú", "Bradesco", "Banco Inter", "Nubank", "BTG Pactual", "XP Investimentos", "Safra", "Caixa", "Banco do Brasil"];
-  const bancos = Array.from({length: 45}).map((_, i) => bancos_base[i % bancos_base.length] + (i >= bancos_base.length ? ` ${Math.floor(i/bancos_base.length)}` : ''));
-  const produtos = [
-    { nome: "CDB", indexador: "Prefixado", min: 12.0, max: 16.5, uni: "%" },
-    { nome: "CDB", indexador: "CDI", min: 100, max: 130, uni: "% CDI" },
-    { nome: "LCI", indexador: "CDI", min: 88, max: 102, uni: "% CDI" },
-    { nome: "LCA", indexador: "CDI", min: 85, max: 100, uni: "% CDI" },
-    { nome: "CDB", indexador: "IPCA+", min: 5.5, max: 8.5, uni: "%" },
-    { nome: "Debênture", indexador: "IPCA+", min: 6.5, max: 9.5, uni: "%" }
-  ];
-
   const ofertas: Oferta[] = [];
-  
-  for (let i = 0; i < 342; i++) {
-    const b = bancos[Math.floor(Math.random() * bancos.length)];
-    const p = produtos[Math.floor(Math.random() * produtos.length)];
+
+  for (let i = 0; i < 280; i++) {
+    const p = PRODUTOS[Math.floor(Math.random() * PRODUTOS.length)];
+    const emissoresDisponiveis = EMISSORES[p.tipo];
+    const emissor = emissoresDisponiveis[Math.floor(Math.random() * emissoresDisponiveis.length)];
+    const distribuidor = DISTRIBUIDORES_BASE[Math.floor(Math.random() * DISTRIBUIDORES_BASE.length)];
     const taxa = p.min + Math.random() * (p.max - p.min);
-    
-    const isQuente = Math.random() > 0.8;
-    const isFria = Math.random() > 0.8;
-    const score = isQuente ? Math.floor(Math.random() * 15 + 85) : isFria ? Math.floor(Math.random() * 30 + 20) : Math.floor(Math.random() * 35 + 50);
+
+    const isQuente = Math.random() > 0.78;
+    const isFria = Math.random() > 0.85;
+    const score = isQuente
+      ? Math.floor(Math.random() * 15 + 85)
+      : isFria
+      ? Math.floor(Math.random() * 30 + 20)
+      : Math.floor(Math.random() * 35 + 50);
+
+    const prazoOpcoes = [
+      { d: 90, lbl: '3 Meses', m: 3 },
+      { d: 180, lbl: '6 Meses', m: 6 },
+      { d: 360, lbl: '1 Ano', m: 12 },
+      { d: 720, lbl: '2 Anos', m: 24 },
+      { d: 1080, lbl: '3 Anos', m: 36 },
+      { d: 1800, lbl: '5 Anos', m: 60 },
+      { d: 2520, lbl: '7 Anos', m: 84 },
+    ];
+    const prazo = prazoOpcoes[Math.floor(Math.random() * prazoOpcoes.length)];
+
+    // Janela de reserva (Diferencial 3)
+    const diasRestantes = Math.floor(Math.random() * 14) + 1;
+    const janela_fim = dataIsoFutura(diasRestantes);
+    const janela_inicio = dataIsoFutura(-Math.floor(Math.random() * 5));
+    // urgency = combina urgência de tempo (≤3d = 80–100) com score
+    const urgencia_tempo = Math.max(0, 100 - diasRestantes * 7);
+    const urgency_score = Math.min(100, Math.round(urgencia_tempo * 0.5 + score * 0.5));
+
+    // Primário ↔ Secundário (Diferencial 2) — disponível só para Debêntures/CRI/CRA
+    const tipoTemSecundario = ['Debênture', 'Debênture Incentivada', 'CRI', 'CRA'].includes(p.tipo);
+    const taxa_secundario = tipoTemSecundario
+      ? Number((taxa + (Math.random() - 0.5) * 0.8).toFixed(2))
+      : null;
+    const premio_bps =
+      taxa_secundario !== null ? Math.round((taxa - taxa_secundario) * 100) : null;
+
+    const ratings = ['AAA', 'AA+', 'AA', 'AA-', 'A+', 'A', 'BBB+', 'BBB'];
 
     ofertas.push({
       id: `OF-${1000 + i}`,
-      instituicao: b,
-      produto: p.nome,
-      indexador: p.indexador as 'Prefixado' | 'CDI' | 'IPCA+',
+      instituicao: emissor,
+      emissor,
+      distribuidor: [...distribuidor],
+      produto: p.tipo === 'Debênture Incentivada' ? 'Debênture Inc.' : p.tipo,
+      tipo: p.tipo,
+      indexador: p.indexador,
       taxa: Number(taxa.toFixed(2)),
       unidade: p.uni,
-      prazo_dias: [90, 180, 360, 720, 1080][Math.floor(Math.random() * 5)],
-      prazo_label: ["3 Meses", "6 Meses", "1 Ano", "2 Anos", "3 Anos"][Math.floor(Math.random() * 5)],
-      perfil_risco: score > 80 ? "Arrojado" : score > 50 ? "Moderado" : "Conservador",
+      prazo_dias: prazo.d,
+      prazo_label: prazo.lbl,
+      prazo_meses: prazo.m,
+      perfil_risco: score > 80 ? 'Arrojado' : score > 50 ? 'Moderado' : 'Conservador',
+      rating: ratings[Math.floor(Math.random() * ratings.length)],
       spread_vs_media: Number((Math.random() * 4 - 2).toFixed(2)),
       delta_24h: Number((Math.random() * 1 - 0.5).toFixed(2)),
       score_oportunidade: score,
-      veredito: isQuente ? "Quente" : isFria ? "Fria" : "Morna",
-      rating: ["AA", "A+", "A", "BBB+", "BBB"][Math.floor(Math.random() * 5)],
-      validade_horas: Math.floor(Math.random() * 48 + 12)
+      veredito: isQuente ? 'Quente' : isFria ? 'Fria' : 'Morna',
+      validade_horas: diasRestantes * 24,
+      janela_inicio,
+      janela_fim,
+      urgency_score,
+      lastro: gerarLastro(p.tipo, emissor),
+      taxa_secundario,
+      premio_bps,
+      valor_minimo: [1000, 5000, 10000, 50000][Math.floor(Math.random() * 4)],
     });
   }
-  
-  // Garantir uma oferta anômala
+
+  // Garantir destaque na anomalia
   ofertas[0] = {
     ...ofertas[0],
-    instituicao: "Instituição Master",
-    produto: "CDB",
-    indexador: "Prefixado",
-    taxa: 16.20,
-    unidade: "%",
-    prazo_label: "3 Anos",
-    prazo_dias: 1080,
-    perfil_risco: "Arrojado",
-    spread_vs_media: 1.45,
-    delta_24h: 0.80,
-    score_oportunidade: 99,
-    veredito: "Quente",
-    rating: "A",
+    instituicao: 'Eletrobras',
+    emissor: 'Eletrobras',
+    distribuidor: ['BTG', 'XP'],
+    produto: 'Debênture Inc.',
+    tipo: 'Debênture Incentivada',
+    indexador: 'IPCA+',
+    taxa: 6.20,
+    unidade: '%',
+    prazo_label: '7 Anos',
+    prazo_dias: 2520,
+    prazo_meses: 84,
+    perfil_risco: 'Moderado',
+    rating: 'AA-',
+    spread_vs_media: -0.45,
+    delta_24h: 0.12,
+    score_oportunidade: 95,
+    veredito: 'Quente',
+    urgency_score: 87,
+    janela_inicio: dataIsoFutura(-2),
+    janela_fim: dataIsoFutura(3),
+    validade_horas: 72,
+    lastro: null,
+    taxa_secundario: 5.80,
+    premio_bps: 40,
+    valor_minimo: 1000,
   };
 
   return ofertas.sort((a, b) => b.score_oportunidade - a.score_oportunidade);
 }
 
-export function gerar_sintetica_llm(instituicao: string, produto: string, taxa: number, veredito: string) {
-  if (veredito === "Quente") {
-    return `Oportunidade atípica gerada por janela de captação da ${instituicao}. A taxa de ${taxa} encontra-se 1.2 desvios-padrão acima da média do segmento. Nossa análise de liquidez do emissor (Rating A) não indica prêmio de risco adicional por deterioração de balanço, caracterizando puro prêmio de escassez (direcionamento de funding).`;
-  } else if (veredito === "Morna") {
-    return `Oferta em linha com o mercado. O prêmio atual da ${instituicao} reflete a precificação padrão da curva forward. Não há distorções claras ou oportunidades de arbitragem nesta emissão específica.`;
+// ============================================================
+// LLM SÍNTESE & XAI
+// ============================================================
+
+export function gerar_sintetica_llm(
+  instituicao: string,
+  produto: string,
+  taxa: number,
+  veredito: string
+) {
+  if (veredito === 'Quente') {
+    return `Oportunidade atípica gerada por janela de captação da ${instituicao}. A taxa de ${taxa} encontra-se 1.2 desvios-padrão acima da média do segmento. A análise XAI atribui o prêmio principalmente à curva DI base + spread de crédito; a isenção de IR (Lei 12.431, quando aplicável) compensa parcialmente o prêmio de prazo. Sem deterioração de balanço do emissor — caracteriza prêmio de escassez no canal primário.`;
+  } else if (veredito === 'Morna') {
+    return `Oferta em linha com o mercado. O prêmio atual da ${instituicao} reflete a precificação padrão da curva forward. Não há distorções claras na composição XAI; primário e secundário convergem dentro de ±10 bps. Recomendação neutra.`;
   } else {
-    return `Cuidado: Custo de oportunidade alto. A taxa ofertada pela ${instituicao} está inferior à curva DI precificada para o mesmo vértice. Esta oferta destrói valor estatístico se comparada aos pares com rating semelhante.`;
+    return `Cuidado: custo de oportunidade alto. A taxa ofertada pela ${instituicao} está inferior à curva DI precificada para o mesmo vértice. Comparada ao secundário, esta primária está com ágio relevante. A composição XAI mostra prêmio de prazo subdimensionado.`;
   }
 }
 
-export function gerar_xai_drivers(taxa_final: number) {
-  const diff = taxa_final - 11.20; // 11.20 as base curve
+export interface XAIDriver {
+  fator: string;
+  impacto: number;
+  tipo: 'base' | 'adicao' | 'subtracao';
+  explicacao?: string;
+}
+
+export function gerar_xai_drivers(taxa_final: number): XAIDriver[] {
+  const diff = taxa_final - 11.20; // 11.20 = curva base
   const rM = Number((diff * 0.4).toFixed(2));
   const rL = Number((diff * 0.35).toFixed(2));
   const rI = Number((diff * 0.25).toFixed(2));
-  
+
   return [
-    { fator: "Curva Base (DI Vértice)", impacto: 11.20, tipo: "base" },
-    { fator: "Prêmio Risco Macro", impacto: rM, tipo: rM > 0 ? "adicao" : "subtracao" },
-    { fator: "Prêmio Liquidez", impacto: rL, tipo: rL > 0 ? "adicao" : "subtracao" },
-    { fator: "Spread Institucional", impacto: rI, tipo: rI > 0 ? "adicao" : "subtracao" },
+    {
+      fator: 'Curva Base (DI Vértice)',
+      impacto: 11.20,
+      tipo: 'base',
+      explicacao: 'Taxa de juros risk-free no vértice equivalente da curva DI futura.',
+    },
+    {
+      fator: 'Prêmio Risco Macro',
+      impacto: rM,
+      tipo: rM > 0 ? 'adicao' : 'subtracao',
+      explicacao: 'Prêmio exigido pela incerteza macro (SELIC, inflação, fiscal).',
+    },
+    {
+      fator: 'Prêmio Liquidez',
+      impacto: rL,
+      tipo: rL > 0 ? 'adicao' : 'subtracao',
+      explicacao: 'Compensação por menor liquidez no secundário relativo.',
+    },
+    {
+      fator: 'Spread Institucional',
+      impacto: rI,
+      tipo: rI > 0 ? 'adicao' : 'subtracao',
+      explicacao: 'Spread de crédito específico do emissor ajustado por rating e setor.',
+    },
   ];
 }
 
@@ -200,9 +443,9 @@ export function gerar_historico_oferta(taxa_atual: number, meses: number = 12) {
     const nomeMes = mes.toLocaleString('default', { month: 'short' });
     dados.push({
       mes: `${nomeMes}/${mes.getFullYear().toString().slice(2)}`,
-      taxa: Number(taxa.toFixed(2))
+      taxa: Number(taxa.toFixed(2)),
     });
-    taxa += (Math.random() - 0.5) * 0.3; // Vol de voltar
+    taxa += (Math.random() - 0.5) * 0.3;
   }
   return dados;
 }
