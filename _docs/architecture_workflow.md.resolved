@@ -1,81 +1,213 @@
-# Arquitetura e Workflow da Solução
+# Arquitetura e Workflow do Agente
 
-## 1. Arquitetura da Solução (Visão Macro)
+> Plano técnico: [`implementation_plan.md.resolved`](implementation_plan.md.resolved)
+> Especificação do parceiro: [`TAPI - BTG.pdf`](TAPI%20-%20BTG.pdf)
 
-A solução foi arquitetada sob o formato de **Módulos Independentes (Microservices / Event-Driven)**, permitindo escalabilidade individual de componentes e facilitando a integração contínua. 
+## 1. Princípio Arquitetural
 
-A arquitetura está dividida em 5 grandes camadas:
+O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em squads e adotamos **módulos coesos por responsabilidade**, todos rodando em dois processos: **FastAPI (backend Python)** + **Next.js (frontend SPA)**. Microservices não fazem sentido no prazo de 24 dias — adicionariam fricção sem ganho real.
 
-1.  **Camada de Ingestão de Dados (Data Ingestion)**
-    *   **Scrapers / Crawlers Service:** Microsserviços escaláveis para varrer sites de bancos.
-    *   **API Clients:** Workers dedicados para integrar APIs abertas (Open Finance, BCB).
-    *   **Doc Parser (LLM-based):** Serviço de extração que processa PDFs e documentos não estruturados usando LLM (ex: tabelas de taxas em PDF).
-    *   *(Output: Data Lake / Raw DB - S3, MongoDB)*
-
-2.  **Camada de Processamento e Normalização (Core Engine)**
-    *   **Paser & Structurer Engine:** Transforma dados brutos da Ingestão em json estruturado mínimo.
-    *   **Semantic Normalizer Engine:** O motor crítico (Etapa 3). Aplica regras estritas de domínio matemático para padronizar prazos, converter para taxa efetiva anual (TEA) e calcular scores de risco via heaurísticas e base histórica.
-    *   **Validation Gatekeeper:** Identifica anomalias matemáticas, juros abusivos fora da curva (impossíveis) e bloqueia lixo.
-    *   *(Output: Data Warehouse / Normalized Relational DB - PostgreSQL, Snowflake)*
-
-3.  **Camada Analítica e ML (Analytics & Modeling)**
-    *   **Feature Store:** Armazena métricas de mercado pré-calculadas (médias, quantis, spreads).
-    *   **Time-Series Engine:** Motor de indexação temporal para calcular tendências e quebras de padrão de cada série (instituição + produto).
-    *   **Macro Integration Layer:** Worker periódico que busca SELIC, IPCA, etc., alinhando com a timeline das taxas locais.
-    *   **ML Predictor & XAI:** Modelo que estima a taxa alvo baseada em variáveis e, crucialmente, utiliza bibliotecas como SHAP/LIME para decompor a previsão (Explainable AI - Fator Risco, Fator Prazo, Fator Macro).
-
-4.  **Camada de Inteligência e Orquestração Cognitiva (Multi-Agent LLM)**
-    *   **Router/Orchestrator Agent:** Recebe o prompt do usuário via API, quebra a intenção e orquestra a ação entre os agentes abaixo.
-    *   **Data Agent (Text-to-SQL):** Consulta o Data Warehouse para extração e agrupamento.
-    *   **Temporal & Macro Agents:** Analisa anomalias, mudanças de regime e o impacto macro.
-    *   **Synthesizer Agent:** Junta peças para devolver explicações naturais (Ex: "A taxa Subiu porque...").
-
-5.  **Camada de Entrega (Serving & Interface)**
-    *   **GraphQL / REST APIs:** Fornece endpoints (`/compare`, `/insights`, `/explain`).
-    *   **Web App (Frontend):** Dashboard orientado à decisão.
+**Posicionamento:** Agente inteligente de **análise e contextualização** de ofertas primárias. O LLM e a contextualização macro/notícias são o produto; o frontend é a janela.
 
 ---
 
-## 2. Workflow da Solução (Fluxo Operacional)
+## 2. Visão Macro (5 Camadas)
 
-O sistema possui fluxos assíncronos e síncronos:
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ Camada 5 — Apresentação (Next.js 16 + React 19)                  │
+│   Dashboard │ Screener │ Raio-X (XAI) │ Co-piloto                │
+└────────────────────────┬─────────────────────────────────────────┘
+                         │ HTTPS (REST + SSE)
+┌────────────────────────▼─────────────────────────────────────────┐
+│ Camada 4 — API e Inteligência (FastAPI + LangGraph)              │
+│   Router → (Screener|XAI|News-RAG|Macro|Lastro|Prim-Sec) → Synth │
+│   Tools são funções puras tipadas com Pydantic.                  │
+└────────────────────────┬─────────────────────────────────────────┘
+                         │ lê estado normalizado
+┌────────────────────────▼─────────────────────────────────────────┐
+│ Camada 3 — Domínio (backend/core/)                               │
+│   models │ math_engine │ normalizer │ lastro_decoder │ ML/XAI    │
+│   Single Source of Truth: ofertas padronizadas + fatores XAI.    │
+└────────────────────────┬─────────────────────────────────────────┘
+                         │ persiste no Postgres
+┌────────────────────────▼─────────────────────────────────────────┐
+│ Camada 2 — Persistência                                          │
+│   PostgreSQL (ofertas, histórico, XAI) + pgvector (notícias)     │
+└────────────────────────┬─────────────────────────────────────────┘
+                         │ ingere fontes brutas
+┌────────────────────────▼─────────────────────────────────────────┐
+│ Camada 1 — Ingestão (backend/ingestion/)                         │
+│   CVM │ ANBIMA │ BTG (scrap) │ XP (scrap) │ News │ BCB Macro     │
+└──────────────────────────────────────────────────────────────────┘
+```
 
-### Pipeline Contínuo (Data & ETL) - Assíncrono
-1.  **Cron / Trigger:** O Orquestrador (ex: Apache Airflow, Prefect) acorda spiders e conectores.
-2.  **Raw Ingestion:** Os módulos capturam e guardam no banco bruto. Notificam o broker (ex: Kafka / RabbitMQ) "Nova Safra de Dados".
-3.  **Streaming Processing:** A Camada de Processamento escuta a fila. Para cada novo registro: limpa, padroniza campos e roda a matemática financeira (Normalização de prazo e TEA).
-4.  **Feature Update:** Atualizações batch (1x ao dia/hora) regeram estatísticas vitais do mercado, atualizando o Feature Store.
-5.  **Analytics / ML Update:** Modelos retreinam as inferências preditivas. Tabelas de dependência temporal e explicabilidade (XAI factors) são pré-computadas.
+### 2.1 Camada de Ingestão
+- **Conectores de ofertas primárias:**
+  - `cvm.py` — Sistema de Ofertas Públicas (CVM 160) via API `dados.cvm.gov.br`.
+  - `anbima.py` — Debêntures incentivadas (Lei 12.431) e dados de mercado secundário.
+  - `btg.py` / `xp.py` — Scraping resiliente das plataformas (vitrines de ofertas em distribuição).
+- **Macro:** `macro/bcb.py` consome SGS do Banco Central (SELIC, IPCA, curva DI).
+- **Notícias:** `news/collector.py` agrega manchetes + corpos de Valor Econômico, InfoMoney, Brazil Journal por emissor; gera embeddings via Ollama e indexa em **pgvector**.
+- **Cadência:** scripts agendáveis via `cron`/`schtasks`; em dev, comando `python -m ingestion.run`.
 
-### Pipeline de Consulta (API & Intelligence) - Síncrono
-1.  **Request User:** Usuário pela interface solicita: "Qual o melhor financiamento e o que mudou na Instituição X?".
-2.  **API Gateway:** Passa req à API central.
-3.  **LLM Router:** Avalia a requisição e delega pesquisa ao Data Agent.
-4.  **Assemble Facts:** Motor de regras de ML envia a matriz de features para os Agentes; o Explainability Model devolve a distribuição exata dos fatores que justificam aquela taxa (ex: +3% risco alto, +2% SELIC subiu, base 5%).
-5.  **Response:** Geração da resposta JSON mesclando dados hard (Taxas convertidas) + strings LLM explicativas baseadas no modelo (Insights).
+### 2.2 Camada de Persistência
+- **Postgres** — tabelas relacionais: `ofertas`, `xai_breakdown`, `historico_taxas`, `lastro`, `eventos_macro`.
+- **pgvector** — extensão para embeddings de notícias (`news_embeddings` com índice IVFFlat ou HNSW).
+- Decisão: tudo no mesmo Postgres simplifica deploy e backup. Sem dependência extra (Chroma, etc.).
+
+### 2.3 Camada de Domínio (`backend/core/`)
+- `models.py` — Schemas Pydantic (`Oferta`, `Lastro`, `MacroSnapshot`, `XAIBreakdown`, `EventoMacro`).
+- `math_engine.py` — Conversões matemáticas determinísticas:
+  - Taxa Efetiva Anual (TEA) a partir de IPCA+/CDI%/Pré.
+  - Dias Úteis ↔ Dias Corridos.
+  - Vértices DI padrão (DI1F, DI1G, etc).
+- `normalizer.py` — Recebe payload bruto de qualquer conector, devolve `Oferta`. Validação de range, deduplicação por hash de campos-chave.
+- `lastro_decoder.py` — Específico para CRI/CRA. Extrai devedor, concentração, setor; calcula `lastro_quality_score`.
+- `mock_data.py` — Espelho Python do `src/data/mockData.ts` para destrancar dev da API antes de ingestão real.
+- `ml/opportunity_scorer.py` — Classifica oferta como **Quente / Morna / Fria** via Isolation Forest + regras de domínio.
+- `ml/xai_explainer.py` — SHAP sobre o scorer para gerar `XAIBreakdown` (barras do waterfall).
+
+### 2.4 Camada de API e Inteligência
+- **FastAPI** (`backend/api/main.py`) — endpoints REST + SSE (ver [`implementation_plan.md.resolved`](implementation_plan.md.resolved#6-endpoints-fastapi)).
+- **`backend/agents/state.py`** — `AgentState(BaseModel)`: histórico de mensagens, contexto da oferta selecionada, snapshot macro vigente.
+- **`backend/agents/graph.py`** — `StateGraph(AgentState)`:
+  - Nó `router`: classifica intenção do usuário (consulta tabela, raio-x, comparação, dúvida geral).
+  - Ramos paralelizáveis: `screener_tool`, `xai_tool`, `news_rag_tool`, `macro_calendar_tool`, `lastro_decoder`, `primario_secundario_tool`.
+  - Nó `synthesizer`: junta resultados das tools em resposta natural com referências.
+  - Checkpointer `MemorySaver` mantém estado durante a sessão (futuramente SQLite).
+- **Tools** são funções LangChain decoradas com `@tool`, com schema Pydantic. Cada uma é unitariamente testável.
+
+### 2.5 Camada de Apresentação
+- **Next.js 16** App Router (ver [`frontend_design.md.resolved`](frontend_design.md.resolved)).
+- 4 páginas principais: `/` (Dashboard), `/screener`, `/raio-x/[id]`, `/copiloto`.
+- Server Components consomem a API via fetch direto; client components (chat, tabela interativa) usam `'use client'`.
+- Streaming SSE no Co-piloto via EventSource.
 
 ---
 
-## 3. Divisão de Atividades (Squads/Domínios)
+## 3. Fluxos Operacionais
 
-Para implantação sistemática, a divisão deve seguir o padrão de "Arquitetura por Domínio":
+### 3.1 Pipeline de Ingestão (offline / batch)
+```
+[Cron / manual]
+    │
+    ▼
+[Conector X] ──► raw payload (JSON) ──► [Normalizer] ──► Oferta
+                                                │
+                                                ▼
+                                  ┌─────────────┴─────────────┐
+                                  ▼                           ▼
+                            [Postgres tabela ofertas]    [Lastro Decoder]
+                                                              │
+                                                              ▼
+                                                       [Score + XAI]
+                                                              │
+                                                              ▼
+                                                   [Postgres tabela xai]
+```
+- Postgres é a Single Source of Truth para a UI e o agente.
+- Notícias seguem fluxo paralelo: `collector → embeddings Ollama → pgvector persist`.
 
-### Squad 1: Ingestion & Data Engineering (Etapas 1, 2 e 14)
-*   **Papel:** Construir scrapers resilientes, engenharia reversa de APIs, monitoramento de fontes.
-*   **Entregável:** Datalake com dados brutos, Data pipelines no Airflow e versionamento das fontes; alertas de quebra de captura.
+### 3.2 Pipeline de Conversa (online / síncrono)
+```
+[User pergunta no Co-piloto Next.js]
+    │
+    ▼
+[Frontend EventSource] ──► GET /api/v1/chat/stream
+                              │
+                              ▼
+                   [FastAPI handler] ──► graph.invoke(state)
+                                            │
+                                            ▼
+                                     [router node]
+                                            │
+              ┌─────────────┬───────────────┼────────────────┬──────────────┐
+              ▼             ▼               ▼                ▼              ▼
+      [screener_tool]  [xai_tool]    [news_rag_tool]  [macro_calendar]  [lastro_decoder]
+              │             │               │                │              │
+              └─────────────┴───────────────┴────────────────┴──────────────┘
+                                            │
+                                            ▼
+                                    [synthesizer node]
+                                            │
+                                            ▼
+                            streaming tokens via SSE → Frontend
+```
 
-### Squad 2: Core Fin-Math & Data Science (Etapas 3, 4, 6 e 7)
-*   **Papel:** Dominância do negócio/finanças. Programação da matemática financeira rigorosa, unificação temporal de bases, captura de macros, engenharia de features matemáticas.
-*   **Entregável:** Normalizador determinístico 100% testado (unit tests para casos limite financeiros). Produção do repositório *Single Source of Truth* Normalizado.
+### 3.3 Pipeline da Página Raio-X
+```
+[user clica oferta no Screener]
+    │
+    ▼ (next/link → /raio-x/[id])
+    │
+    ├──► GET /api/v1/offer/{id}              (oferta canônica)
+    ├──► GET /api/v1/offer/{id}/xai          (waterfall + síntese LLM)
+    ├──► GET /api/v1/offer/{id}/lastro       (CRI/CRA only)
+    └──► GET /api/v1/offer/{id}/primario-secundario
+    │
+    ▼
+[render: header, waterfall Recharts, lastro panel, primário↔secundário, news RAG]
+```
 
-### Squad 3: IA Preditiva & Explainability (Etapas 5 e 8)
-*   **Papel:** Construir os modelos estatísticos (regressão, árvores) de formação de preços. Integrar métodos de Interpretabilidade (XAI).
-*   **Entregável:** API de predição e Decomposição tabular de pesos preditivos. Rotinas de detecção temporal de anomalias (Isolation Forests/Timeseries).
+---
 
-### Squad 4: AI Agents & Backend Integration (Etapas 9, 10 e 15)
-*   **Papel:** Construir a malha multi-agentes. Engenharia de prompts guiados pelos dados do Squad 3 e APIs da camada de abstração.
-*   **Entregável:** Endpoints resilientes da plataforma e agentes performáticos e isolados (ex: LangChain/LlamaIndex frameworks).
+## 4. Mapeamento dos 6 Diferenciais → Componentes
 
-### Squad 5: Frontend & UX (Etapa 11)
-*   **Papel:** Projetar telas de tomada de decisão; não apenas tabelas visualizadoras, mas painéis guiados por recomendações da IA.
-*   **Entregável:** SPA (Single Page App) com dashboard de cenários interativo.
+| Diferencial | Camada | Arquivos principais | Saída na UI |
+|-------------|--------|---------------------|-------------|
+| **1. Lastro Decoder** | Domínio + Tool | `backend/core/lastro_decoder.py`, `backend/agents/tools/lastro_tool.py` | Painel no Raio-X com devedor, concentração, setor, score. |
+| **2. Primário ↔ Secundário** | Tool (ANBIMA/B3) | `backend/agents/tools/primario_secundario_tool.py` | Comparativo lado a lado no Raio-X (ágio em bps). |
+| **3. Janela de Reserva Inteligente** | Domínio (atributo derivado) | `backend/core/models.py` (`Oferta.urgency_score`) | Badge no Screener + alerta de janelas fechando. |
+| **4. Macro-XAI Waterfall** | ML + UI | `backend/ml/xai_explainer.py`, componente Recharts | Gráfico de cascata no Raio-X (Curva DI → fatores → Taxa Final). |
+| **5. Co-piloto RAG (notícias)** | Ingestão + Tool | `backend/ingestion/news/`, `backend/agents/tools/news_rag_tool.py` | Co-piloto cita notícias com data/fonte/link. |
+| **6. Macro Calendar Awareness** | Tool + UI | `backend/agents/tools/macro_calendar_tool.py` | Badge no Dashboard + alerta de janelas pré-COPOM. |
+
+---
+
+## 5. Decisões Arquiteturais Explícitas
+
+### 5.1 Por que Next.js + FastAPI e não Streamlit (que o TAPI sugere)?
+- **Polimento da experiência:** SPA com transições, server components e streaming SSE entrega visual significativamente superior ao default Streamlit.
+- **Posicionamento competitivo:** o BTG vê uma "demo de produto", não um "notebook polido".
+- **Backend Python preservado:** FastAPI atende a exigência Python do TAPI; LangChain/LangGraph rodam exatamente como recomendado.
+- **Deck justifica a divergência** como entrega "além do escopo".
+
+### 5.2 Por que Postgres + pgvector e não Chroma/FAISS?
+- Único banco para tudo (relacional + vetorial) simplifica deploy e backup.
+- Conexão única do FastAPI; menos infraestrutura para o BTG validar localmente.
+- Performance suficiente para a escala do projeto (centenas a milhares de notícias indexadas).
+
+### 5.3 Por que LangGraph e não só LangChain?
+- LangChain básico (`AgentExecutor`) é linear e não expressa bem ramificações.
+- LangGraph tem `StateGraph` tipado que documenta o fluxo do agente como código.
+- Permite checkpoints (memória persistente) e debug visual.
+
+### 5.4 Por que Ollama local primeiro?
+- Custo zero por token em desenvolvimento.
+- Demo offline-capable (importante para apresentar ao BTG sem depender de API externa).
+- Fallback claro: trocar `ChatOllama` por `ChatOpenAI` ou `ChatAnthropic` via env var.
+
+---
+
+## 6. Convenções de Código
+
+- **Pydantic é a fonte da verdade.** Toda fronteira (ingestor → normalizer → tool → API → UI) usa modelos tipados.
+- **Funções puras em `backend/core/`.** Sem I/O, sem estado global. Testáveis em milissegundos.
+- **Tools em `backend/agents/tools/` são *thin wrappers*** sobre funções puras. Tool faz: parse args → chama função pura → formata para LLM.
+- **Frontend tipado:** `src/data/mockData.ts` define interfaces que espelham os schemas Pydantic do backend.
+- **Logs estruturados:** `loguru` (backend), `console.log` apenas em dev (frontend).
+
+---
+
+## 7. O que vai acontecer na primeira semana (até kickoff 08/05)
+
+1. `mockData.ts` + `mock_data.py` espelhados, cobrindo os 5 tipos de ativo (Debênture, CRI, CRA, CDB/LCI/LCA/LF) com campos dos 6 diferenciais.
+2. `math_engine.py` com TEA + DU/DC + testes verdes.
+3. **1 conector real** (preferência: CVM ou ANBIMA — APIs públicas, baixo risco de quebra).
+4. FastAPI esqueleto com `/screener` e `/insights`.
+5. Frontend Next.js puxando da API (mock + 1 fonte real).
+6. LangGraph mínimo: 1 router + 1 tool (`screener_tool`) + 1 synthesizer.
+7. Lista de perguntas afiadas para o BTG (fontes oficiais, granularidade, casos de uso, métricas de sucesso).
+
+Tudo o que não estiver acima na semana 1 é v1 ou v2.

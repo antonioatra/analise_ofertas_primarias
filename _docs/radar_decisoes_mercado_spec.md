@@ -1,9 +1,20 @@
-# 🎯 Radar de Decisões de Mercado — Especificação Completa para Implementação
+# 🎯 Agente Inteligente de Ofertas Primárias — Especificação de Interface
 
-> **Tipo**: Mobile-First Financial Intelligence App (390px viewport)  
-> **Princípio Central**: "Interface orientada a decisão, não visualização"  
-> **Stack Sugerida**: Next.js / React + CSS Variables + Chart.js/Recharts  
-> **Dispositivo Primário**: Mobile (390×844+) com expansão futura para Desktop
+> **Parceiro:** Banco BTG Pactual · **Especificação oficial:** [`TAPI - BTG.pdf`](TAPI%20-%20BTG.pdf)
+> **Plano técnico:** [`implementation_plan.md.resolved`](implementation_plan.md.resolved) · **Frontend Design:** [`frontend_design.md.resolved`](frontend_design.md.resolved)
+> **Princípio Central**: "Agente que analisa, não dashboard que mostra"
+> **Stack**: Next.js 16 (App Router) + React 19 + TypeScript + Recharts + CSS Variables (sem Tailwind, sem UI kit)
+> **Viewport primário**: Desktop (1280px+) com responsividade nativa para tablet/mobile
+> **Escopo**: Ofertas primárias de renda fixa privada — Debêntures (incluindo incentivadas Lei 12.431), CRI, CRA, CDB, LCI, LCA, LF
+> **Foco institucional**: BTG vs XP (principal); Itaú, Bradesco, Inter (benchmark)
+
+Os **6 diferenciais** do agente aparecem distribuídos pelas 4 telas:
+1. **Lastro Decoder** (CRI/CRA) — painel no Raio-X
+2. **Primário ↔ Secundário** — comparativo no Raio-X
+3. **Janela de Reserva Inteligente** — badge no Screener + bloco no Raio-X
+4. **Macro-XAI Waterfall** — gráfico principal do Raio-X
+5. **Co-piloto RAG (notícias)** — bloco no Raio-X + citações no Co-piloto
+6. **Macro Calendar Awareness** — bloco no Dashboard + alertas pré-evento
 
 ---
 
@@ -152,38 +163,48 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 - Texto: `body-main` com `--on-surface`
 - Ícone de IA animado (pulse sutil)
 
-### Seção 1.3 — Trend Highlights (Cards de Mercado)
+### Seção 1.3 — Trend Highlights (Categorias de Ofertas Primárias)
 
-3 cards horizontais em scroll (ou grid adaptativo) mostrando categorias de crédito:
+3–4 cards mostrando tendências por categoria de ativo primário:
 
-#### Card 1: Crédito Pessoal / Automotivo
+#### Card 1: Debêntures Incentivadas
 ```
 ┌─────────────────────┐
-│ CRÉDITO PESSOAL     │
-│ AUTOMOTIVO          │
+│ DEBÊNTURES INCENT.  │
+│ (Lei 12.431)        │
 │                     │
 │ [Sparkline ↗]       │
-│ Variação últimas 48h│
+│ IPCA+ 6.4%  +12 bps │
 └─────────────────────┘
 ```
 
-#### Card 2: Imobiliário SFH
+#### Card 2: CRI / CRA
 ```
 ┌─────────────────────┐
-│ IMOBILIÁRIO SFH     │
+│ CRI / CRA           │
 │                     │
-│ [Sparkline ↗]       │
-│ Procura em alta SE  │
+│ [Sparkline ↘]       │
+│ IPCA+ 6.8%   -8 bps │
 └─────────────────────┘
 ```
 
-#### Card 3: Consignado Público
+#### Card 3: CDB Pós-Fixado
 ```
 ┌─────────────────────┐
-│ CONSIGNADO PÚBLICO  │
-│                     │
+│ CDB PÓS-FIXADO      │
+│ (BTG · XP)          │
 │ [Sparkline →]       │
-│ Estável vs anterior │
+│ 110% CDI   estável  │
+└─────────────────────┘
+```
+
+#### Card 4: LCI / LCA
+```
+┌─────────────────────┐
+│ LCI / LCA           │
+│                     │
+│ [Sparkline ↗]       │
+│ 95% CDI   +5 bps    │
 └─────────────────────┘
 ```
 
@@ -193,7 +214,7 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 - Sparkline: SVG minimalista, sem eixos visíveis, ~40px de altura
 - Sparkline cor: `--tertiary` (verde) se positivo, `--error` (vermelho) se negativo
 - Texto de status: `body-sm` com `--on-surface-variant`
-- Scroll horizontal com snap ou 3 colunas de 33%
+- Layout: scroll horizontal em mobile, grid 4 colunas em desktop
 
 ### Seção 1.4 — Radar de Anomalias (Top 3 Fora da Curva)
 
@@ -203,20 +224,20 @@ Lista de 3 ofertas que **desviam significativamente** da média de mercado.
 ┌──────────────────────────────────────────┐
 │ 🔴 RADAR DE ANOMALIAS • TOP 3 FORA DA CURVA │
 ├──────────────────────────────────────────┤
-│ Instituição C                            │
-│ Crédito Privado Premium                  │
-│ CDI + 1.2%                     data-lg   │
-│ -0.45% abaixo da média         (🔴 pill) │
+│ Eletrobras (BTG · XP)                    │
+│ Debênture Incentivada IPCA+ · 7y         │
+│ IPCA+ 6.20%                   data-lg    │
+│ -45 bps abaixo do par          (🔴 pill) │
 ├──────────────────────────────────────────┤
-│ Banco Alpha                              │
-│ LCI 90 Dias                              │
-│ 98% CDI                       data-lg    │
+│ Suzano (BTG)                             │
+│ CRA · 5y                                 │
+│ CDI + 1.8%                    data-lg    │
 │ Anomalia de Liquidez           (🟡 pill)  │
 ├──────────────────────────────────────────┤
-│ Fintech Beta                             │
-│ Capital de Giro                          │
-│ 24.5% a.a.                    data-lg    │
-│ Risco de Spread Elevado        (🔴 pill)  │
+│ Multiplan (XP)                           │
+│ CRI · 8y                                 │
+│ IPCA+ 7.30%                   data-lg    │
+│ Spread elevado vs setor        (🔴 pill)  │
 └──────────────────────────────────────────┘
 ```
 
@@ -726,38 +747,70 @@ graph TD
 
 ## 📊 Dados Mock / Estrutura de Dados
 
-### Oferta de Mercado
+### Oferta Primária (schema canônico)
 
 ```json
 {
   "id": "offer_001",
-  "instituicao": "Banco Safra",
-  "logo_url": "/assets/logos/safra.svg",
-  "produto": "CDB Pós-Fixado",
-  "tipo": "CDB",
-  "taxa": 14.2,
-  "indexador": "CDI",
-  "prazo_meses": 24,
-  "rating": "AA",
-  "perfil_risco": "moderado",
-  "delta_24h": +0.3,
-  "delta_7d": +0.8,
-  "score_oportunidade": 87,
-  "veredito": "quente",
-  "validade_horas": 24,
+  "emissor": "Eletrobras S.A.",
+  "logo_url": "/assets/logos/eletrobras.svg",
+  "tipo": "Debênture Incentivada",
+  "indexador": "IPCA+",
+  "taxa": 6.20,
+  "prazo_meses": 84,
+  "rating": "AA-",
+  "distribuidor": ["BTG", "XP"],
+  "valor_minimo": 1000,
+
+  "janela_inicio": "2026-05-02",
+  "janela_fim": "2026-05-09",
+  "urgency_score": 87,
+  "score_oportunidade": 92,
+  "veredito": "Quente",
+
+  "delta_24h_bps": +12,
+  "delta_7d_bps": +18,
+
+  "lastro": null,
+
   "xai_drivers": [
-    { "fator": "Taxa Base SELIC", "impacto": 10.5, "tipo": "base" },
-    { "fator": "Risco Prazo", "impacto": 1.5, "tipo": "adicao" },
-    { "fator": "Spread Institucional", "impacto": 1.2, "tipo": "adicao" },
-    { "fator": "Subsídio Vigente", "impacto": -0.2, "tipo": "subtracao" }
+    { "fator": "Curva DI Base (vértice 7y)", "impacto": 5.20, "tipo": "base" },
+    { "fator": "Spread de Crédito", "impacto": 0.80, "tipo": "adicao" },
+    { "fator": "Prêmio de Prazo", "impacto": 1.00, "tipo": "adicao" },
+    { "fator": "Setor (Energia)", "impacto": 0.20, "tipo": "adicao" },
+    { "fator": "Subsídio Lei 12.431 (isenção IR)", "impacto": -1.00, "tipo": "subtracao" }
   ],
+
+  "taxa_secundario": 5.80,
+  "premio_bps": +40,
+
   "historico_12m": [
-    { "mes": "Jun/25", "taxa": 12.1 },
-    { "mes": "Jul/25", "taxa": 12.4 },
-    { "mes": "Ago/25", "taxa": 13.0 }
+    { "mes": "Jun/25", "taxa": 5.95 },
+    { "mes": "Jul/25", "taxa": 6.05 },
+    { "mes": "Ago/25", "taxa": 6.10 }
   ],
-  "anomalia": false,
-  "anomalia_tipo": null
+
+  "anomalia": true,
+  "anomalia_tipo": "abaixo_par"
+}
+```
+
+> **Notas sobre o schema:**
+> - `lastro` é `null` para Debênture/CDB/LCI/LCA/LF; preenchido apenas para CRI e CRA (Diferencial 1).
+> - `urgency_score` (0–100) combina dias até `janela_fim` + `score_oportunidade` (Diferencial 3).
+> - `taxa_secundario` e `premio_bps` vêm da comparação com B3/CETIP (Diferencial 2).
+> - `xai_drivers` é a saída do SHAP sobre `opportunity_scorer` (Diferencial 4).
+
+### Lastro (apenas CRI/CRA — Diferencial 1)
+
+```json
+{
+  "devedor_principal": "Suzano S.A.",
+  "concentracao_pct": 100,
+  "setor": "Papel & Celulose",
+  "rating_lastro": "BB+",
+  "quality_score": 82,
+  "explicacao": "Devedor único investment grade, setor exportador defensivo."
 }
 ```
 
@@ -773,19 +826,26 @@ graph TD
   },
   "trends": [
     {
-      "categoria": "Crédito Pessoal / Automotivo",
-      "variacao_48h": +0.15,
+      "categoria": "Debêntures Incentivadas",
+      "variacao_7d_bps": +12,
       "direcao": "alta",
-      "sparkline_data": [10.1, 10.3, 10.2, 10.5, 10.8]
+      "sparkline_data": [6.30, 6.32, 6.35, 6.38, 6.42]
+    },
+    {
+      "categoria": "CRI / CRA",
+      "variacao_7d_bps": -8,
+      "direcao": "baixa",
+      "sparkline_data": [6.90, 6.85, 6.82, 6.80, 6.82]
     }
   ],
   "anomalias": [
     {
-      "instituicao": "Instituição C",
-      "produto": "Crédito Privado Premium",
-      "taxa": "CDI + 1.2%",
-      "desvio": -0.45,
-      "tipo_anomalia": "abaixo_media"
+      "instituicao": "Eletrobras",
+      "distribuidor": ["BTG", "XP"],
+      "produto": "Debênture Incentivada · 7y",
+      "taxa": "IPCA+ 6.20%",
+      "desvio_bps": -45,
+      "tipo_anomalia": "abaixo_par"
     }
   ],
   "curva_di": {

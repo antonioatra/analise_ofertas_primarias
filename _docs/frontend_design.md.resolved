@@ -1,56 +1,138 @@
-# Interface da Solução (Frontend Design)
+# Interface do Agente (Frontend Design)
+
+> Especificação detalhada das 4 telas em [`radar_decisoes_mercado_spec.md`](radar_decisoes_mercado_spec.md).
+> Plano técnico em [`implementation_plan.md.resolved`](implementation_plan.md.resolved).
+> Especificação do parceiro: [`TAPI - BTG.pdf`](TAPI%20-%20BTG.pdf).
 
 ## Princípio Central
 
-> **"Interface orientada a decisão, não visualização"**
+> **"Agente que analisa, não dashboard que mostra."**
 
-O foco do front-end não é ser um "depósito de tabelas", mas sim um **Radar de Decisões de Mercado**. O usuário não deve ter que fazer contas de cabeça. A UI fará o levantamento (heavy-lifting) de apontar a métrica chave e as justificativas dadas pelo motor de XAI (Explainable AI) e Agentes LLM.
+A interface é a janela do agente — não um depósito de tabelas. Cada tela termina em um insight gerado pelo LLM com fundamentação rastreável (tools chamadas, dados consultados, fontes citadas). O usuário não deve fazer contas de cabeça: a UI faz o heavy-lifting de apontar a métrica chave e as justificativas dadas pelo motor de XAI e pelos agentes LLM.
 
 ---
 
-## Estrutura de Páginas e Fluxo
+## Estrutura de Páginas (Next.js App Router)
 
-A solução comportará **4 telas principais**, formando um fluxo focado desde o macro (o que está acontecendo no mercado) ao micro (essa oferta específica presta?).
+```
+app/
+├── page.tsx                  # Dashboard Macro (Cockpit)
+├── screener/page.tsx         # Screener de Ofertas Primárias
+├── raio-x/[id]/page.tsx      # Raio-X (XAI) por oferta
+└── copiloto/page.tsx         # Chat com agente
+```
 
 ### Fluxo do Usuário
-`Dashboard de Cenário Macro` ➡️ `Screener de Mercado` ➡️ `Análise de Oferta Isolada` ➡️ `Tomada de Decisão`
 
-### 1. Dashboard de Cenário Macro (Cockpit)
+`Dashboard Macro` ➡️ `Screener de Ofertas Primárias` ➡️ `Raio-X (XAI)` ➡️ `Tomada de Decisão`
 
-**Objetivo:** Mostrar o *Time & Temperature* das finanças macro, para situar a tomada de decisão no cenário correto.
-*   **Display / Widgets:**
-    *   **Termômetro de Mercado:** Resumo gerado pelo LLM Macro (ex: "Semana de alta volatilidade, SELIC retrai no curto mas expectativas de médio prazo são expansionistas").
-    *   **Trend Highlights:** Cards com destaques algorítmicos. "As taxas de Crédito Pessoal Automotivo caíram 1.5% na média nas últimas 48h".
-    *   **Radar de Anomalias:** Lista resumida (top 3) das ofertas mais fora da curva atual (ex: Instituição C ofertando taxa muito abaixo de sua média).
+Cada tela permite saltar para qualquer outra; o estado da seleção (oferta atual no Raio-X, filtros ativos no Screener) propaga via `searchParams` ou estado local sincronizado.
 
-### 2. Comparador de Ofertas (Screener de Mercado)
+---
 
-**Objetivo:** Exibir a gama de produtos unificados, com fácil filtro cruzado pelas variáveis já normalizadas. É o coração investigativo do produto.
-*   **Display / Componentes:**
-    *   **Painel de Filtros Inteligentes:** Prazos (dia, mês, ano - convertido localmente pro usuário, normalizado no backend), Produto, Risco.
-    *   **Tabela Relativa:** Em vez de só mostrar "Taxa: 14% a.a", a coluna mostra: `Taxa: 14% a.a` `(+2% spread vs Média)`. Com indicadores de cor (verde para taxas mais amigáveis, vermelho para acréscimos severos).
-    *   **Score de Oportunidade:** Uma barra única condensando prazo vs risco vs desconto de mercado.
-    *   **Gatilho de Ação:** Clicar na oferta abre a Análise Isolada.
+## 1. Dashboard Macro (`app/page.tsx`)
 
-### 3. Raio-X da Oferta (Análise Isolada & XAI - CRÍTICO)
+**Objetivo:** situar a tomada de decisão no cenário macro vigente antes de escolher uma oferta.
 
-**Objetivo:** O módulo onde o processo de Explainable AI (XAI) e o Motor LLM brilham. Explica didaticamente *por quê* o preço daquela oferta está onde está.
-*   **Display / Componentes:**
-    *   **Sintética do LLM (Topo):** Um pequeno parágrafo natural: "Comparado ao cenário base, a Instituição Y aplicou essa taxa essencialmente por considerar seu perfil de prazo estendido perigoso e alinhou aumentos da inflação das últimas 2 semanas."
-    *   **Gráfico de Cascata Explainer (Waterfall Chart - XAI):** Visualização chave de explicação macroeconômica. Mostra visualmente o caminho do motor de ML.
-        *   Barra 1: Taxa Base Mercado (ex: 10%)
-        *   Barra 2 (+): Fator Prêmio de Risco Institucional (+2%)
-        *   Barra 3 (+): Fator Risco do Prazo de 120 dias (+1.5%)
-        *   Barra 4 (-): Fator Macro / Subsídio Setorial (-0.5%)
-        *   Resultado: Taxa Final 13%
-    *   **Histórico da Linha:** Um line-chart simples mostrando a evolução da TEA do produto específico nos últimos 3, 6, 12 meses.
-    *   **Veredito:** Classificação binária do modelo: "Oferta Quente / Oferta Fria".
+### Componentes
+- **Termômetro de Mercado** — Resumo gerado pelo LLM Macro a partir do snapshot atual (SELIC, IPCA, curva DI). Ex: *"Semana de alta volatilidade, SELIC retrai no curto mas expectativas de médio prazo são expansionistas"*.
+- **Trend Highlights** — Cards de tendência das categorias de **ofertas primárias**:
+  - *"Taxas de Debêntures Incentivadas subiram 12 bps na média (7d)"*
+  - *"CRI/CRA mostram compressão de spread frente ao secundário"*
+  - *"CDB Pré 1Y estável; LCI sob pressão de captação"*
+- **Radar de Anomalias** — Top 3 ofertas mais fora da curva atual (ex: emissor C ofertando IPCA+ 6.8% quando a média do setor é IPCA+ 6.2%).
+- **Curva DI Futura** — Gráfico de linhas (Recharts step) com 3 séries: hoje, 30d atrás, 90d atrás.
+- **Macro Calendar (Diferencial 6)** — Próximos eventos relevantes: COPOM, divulgação IPCA, leilão Tesouro. Ofertas com janela fechando antes de eventos críticos recebem badge de alerta.
 
-### 4. Chat Analítico Co-Piloto (Aba Lateral / Modal)
+---
 
-**Objetivo:** Acesso direto à rede multi-agentes para navegação agnóstica ou dúvidas sob demanda.
-*   **Display / Componentes:**
-    *   Sempre presente no canto inferior/lateral.
-    *   Aceita prompts complexos: *"Por que o Itaú aumentou a taxa mas o Bradesco reduziu no início da semana para veículos?"*
-    *   O Agente entende o contexto da tela em que você está (se estiver no Raio-X do Banco X, ele assumirá o banco X no core prompt).
-    *   Responde com tabelas markdown ou gráficos diretamente renderizados no chat, ancorados em consultas via SQL-Agents.
+## 2. Screener de Ofertas Primárias (`app/screener/page.tsx`)
+
+**Objetivo:** exibir a gama de **ofertas primárias** entre BTG, XP e benchmarks (Itaú, Bradesco, Inter), com filtros cruzados sobre variáveis normalizadas. É o coração investigativo do produto.
+
+### Componentes
+- **Painel de Filtros Inteligentes:**
+  - **Tipo de ativo** (Debênture, Debênture Incentivada, CRI, CRA, CDB, LCI, LCA, LF).
+  - **Distribuidor** (BTG, XP, Itaú, Bradesco, Inter).
+  - **Indexador** (IPCA+, CDI%, CDI+, Pré).
+  - **Prazo** (slider em meses).
+  - **Rating mínimo**.
+  - **Apenas janelas abertas** (toggle — Diferencial 3).
+- **Tabela Relativa:** em vez de mostrar só "Taxa: IPCA+ 6.2% a.a", a coluna mostra: `IPCA+ 6.2%` `(-30bps vs média do setor)` com cor semântica (verde = oportunidade, vermelho = ágio).
+- **Score de Oportunidade:** barra única condensando taxa relativa, qualidade do lastro (CRI/CRA) e janela de reserva.
+- **Urgency Badge (Diferencial 3):** ofertas com `urgency_score > 80` recebem ícone de relógio + alerta na lateral.
+- **Gatilho de Ação:** clicar em uma linha navega para `/raio-x/[id]`.
+
+---
+
+## 3. Raio-X da Oferta (`app/raio-x/[id]/page.tsx`)
+
+**Objetivo:** módulo onde os 6 diferenciais convergem. Explica didaticamente *por quê* o preço daquela oferta está onde está.
+
+### Componentes
+- **Sintética do LLM (Topo):** parágrafo natural gerado pelo `synthesizer` agent. Ex: *"A debênture incentivada da Eletrobras reflete uma precificação defensiva: o principal driver de elevação é o prêmio de prazo estendido (7 anos), parcialmente compensado pela isenção de IR (Lei 12.431). Recomendação: alta probabilidade de fechamento antes da recalibragem do COPOM da próxima semana."*
+- **Composição da Taxa — Waterfall XAI (Diferencial 4):** gráfico de cascata mostrando a decomposição SHAP:
+  - Barra 1: Taxa Base — Curva DI no vértice equivalente (ex: 10.5%)
+  - Barra 2 (+): Spread de Crédito (+1.2%)
+  - Barra 3 (+): Prêmio de Prazo (+1.5%)
+  - Barra 4 (+): Prêmio Setor (+0.3%)
+  - Barra 5 (-): Subsídio (Lei 12.431) (-0.8%)
+  - Resultado: Taxa Final ofertada
+  - Tooltip por barra: explicação textual + valor SHAP.
+- **Lastro Decoder (Diferencial 1)** — apenas para CRI/CRA:
+  - Devedor real, concentração, setor, rating do colateral.
+  - `lastro_quality_score` (0–100) com explicação textual.
+- **Primário ↔ Secundário (Diferencial 2):**
+  - Lado a lado: taxa primária ofertada vs taxa de papéis comparáveis no secundário B3/CETIP.
+  - Indicador: "Investidor leva +X bps de prêmio na primária" ou "está pagando ágio de Y bps".
+- **Janela de Reserva (Diferencial 3):**
+  - Tempo até fechamento + `urgency_score`.
+  - Linha do tempo (Recharts) hoje → fechamento → liquidação.
+- **Notícias do Emissor (Diferencial 5 — RAG):**
+  - Top 3–5 notícias indexadas em pgvector, ranqueadas por relevância.
+  - Cada notícia: título, fonte, data, snippet, link.
+- **Histórico 12m:** line-chart com evolução da TEA do produto específico.
+- **Veredito:** badge "Quente / Morna / Fria" baseado no `opportunity_scorer`.
+- **CTAs:** "Comparar com pares no Screener" / "Perguntar ao Co-piloto".
+
+---
+
+## 4. Co-piloto (`app/copiloto/page.tsx`)
+
+**Objetivo:** acesso direto à rede multi-agentes (LangGraph) para navegação agnóstica ou dúvidas sob demanda.
+
+### Componentes
+- **Chat com streaming SSE:** typing real via `EventSource` consumindo `/api/v1/chat/stream`.
+- **Contexto carregado:** se o usuário vem do Raio-X de uma oferta, o agente assume essa oferta no core prompt; se vem do Screener, leva os filtros ativos.
+- **Sugestões iniciais (chips):**
+  - *"Quais debêntures incentivadas pagam acima de IPCA+7%?"*
+  - *"Compare CDB BTG vs XP para 2 anos."*
+  - *"Por que a CRA da Suzano está com taxa abaixo do par?"*
+  - *"Como o próximo COPOM afeta as ofertas atuais?"*
+- **Renderização inline:**
+  - Tabelas markdown renderizadas nativamente.
+  - Gráficos Recharts embutidos quando o tool retorna `figure`.
+  - Citações no rodapé: `**Fontes:** CVM (oferta XYZ), ANBIMA (curva DI), Valor (notícia em DD/MM)`.
+
+---
+
+## Mapeamento dos 6 Diferenciais nas Telas
+
+| Diferencial | Onde aparece |
+|-------------|--------------|
+| **1. Lastro Decoder** | Painel dedicado no Raio-X (CRI/CRA) |
+| **2. Primário ↔ Secundário** | Comparativo lado a lado no Raio-X |
+| **3. Janela de Reserva** | Badge no Screener + bloco no Raio-X + alerta lateral |
+| **4. Macro-XAI Waterfall** | Gráfico de cascata no Raio-X (componente principal) |
+| **5. Co-piloto RAG (notícias)** | Bloco "Notícias do Emissor" no Raio-X + citações no Co-piloto |
+| **6. Macro Calendar** | Bloco no Dashboard + alerta nas ofertas com janela pré-evento |
+
+---
+
+## Estilo (referência)
+
+Design system completo em [`radar_decisoes_mercado_spec.md`](radar_decisoes_mercado_spec.md). Resumo:
+- Paleta dark "Precision Analytical" (`--surface: #031427`, `--secondary: #adc6ff`, etc.).
+- Tipografia: **Inter** (UI) + **Space Grotesk** (valores numéricos).
+- Espaçamento base 4px, cards com border-radius 4px, pills com border-radius full.
+- Sem Tailwind, sem UI kit — CSS variables + componentes próprios.
