@@ -3,10 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:frontend": "next dev",
+    "dev:backend": "node -e \"const {spawn}=require('child_process'); const isWin=process.platform==='win32'; spawn(isWin?'.venv\\\\Scripts\\\\python.exe':'.venv/bin/python', ['-m','uvicorn','backend.api.main:app','--reload','--host','127.0.0.1','--port','8000'], {stdio:'inherit'}).on('exit',c=>process.exit(c||0))\"",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node -e \"const {spawn}=require('child_process'); const isWin=process.platform==='win32'; spawn(isWin?'.venv\\\\Scripts\\\\python.exe':'.venv/bin/python', ['-m','pytest','backend/tests/','-v'], {stdio:'inherit'}).on('exit',c=>process.exit(c||0))\""
   },
   "dependencies": {
     "lucide-react": "^1.14.0",

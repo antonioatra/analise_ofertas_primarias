@@ -112,94 +112,54 @@ A solução vai além de um comparador: é um **agente** que analisa ofertas pri
 
 ---
 
-## Setup local
-
-### 1. Clone e entre no projeto
+## Quick start (3 comandos)
 
 ```powershell
 git clone <url-do-repo> case
 cd case
+npm run setup    # cria venv, instala Python + Node deps, copia .env templates
+npm run dev      # sobe backend + frontend juntos
 ```
 
-### 2. Backend (Python + FastAPI)
+Abra `http://localhost:3000`. Pronto.
+
+---
+
+## Comandos npm disponíveis
+
+| Comando | O que faz |
+|---|---|
+| `npm run setup` | Setup one-shot: cria venv, instala `requirements.txt`, roda `npm install`, copia `.env.example` → `.env`. **Idempotente** (pula etapas já feitas). |
+| `npm run dev` | Sobe backend (FastAPI :8000) + frontend (Next.js :3000) em paralelo, com logs prefixados (`[backend]` cyan, `[frontend]` verde). Ctrl+C para tudo. |
+| `npm run dev:frontend` | Só Next.js (porta 3000). |
+| `npm run dev:backend` | Só FastAPI com reload (porta 8000). |
+| `npm run test` | Roda os 43 testes pytest do `math_engine`. |
+| `npm run build` | Build de produção do Next.js. |
+| `npm run lint` | ESLint no frontend. |
+
+Todos os scripts são cross-platform (Windows / macOS / Linux) — usam `scripts/setup.mjs` e `scripts/dev.mjs` em Node puro, sem dependência externa.
+
+---
+
+## Ollama (opcional, recomendado)
+
+Para o co-piloto retornar respostas naturais (em vez do fallback determinístico):
 
 ```powershell
-# Criar venv
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1            # Windows PowerShell
-# source .venv/bin/activate              # Linux / macOS
-
-# Instalar dependências
-pip install -r backend/requirements.txt
-
-# Configurar variáveis de ambiente
-cp backend/.env.example backend/.env    # ou copy no Windows CMD
-```
-
-> **Nota:** o `requirements.txt` tem versões pinned testadas em Python 3.11.
-> Em Python 3.14, alguns pacotes precisam ser atualizados (`pip install -U pydantic langchain langgraph`).
-
-### 3. Frontend (Next.js)
-
-```powershell
-# Instalar dependências
-npm install
-
-# Configurar variável de ambiente
-cp .env.local.example .env.local        # ou copy no Windows CMD
-```
-
-O arquivo `.env.local` aponta para `NEXT_PUBLIC_API_URL=http://localhost:8000` por padrão.
-
-### 4. Ollama (opcional, mas recomendado)
-
-```powershell
-# Baixar modelo de linguagem
-ollama pull qwen2.5-coder:7b
-
-# Baixar modelo de embeddings (para RAG em v1)
-ollama pull nomic-embed-text
-
-# Em outra aba, manter rodando:
-ollama serve
+ollama pull qwen2.5-coder:7b      # modelo do agente
+ollama pull nomic-embed-text       # embeddings p/ RAG (v1)
+ollama serve                       # mantenha rodando em outra aba
 ```
 
 ---
 
-## Como rodar
-
-Abra **dois terminais** (ou três se for usar Ollama).
-
-### Terminal 1 — Backend FastAPI
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m uvicorn backend.api.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-API em `http://localhost:8000` · Swagger UI em `http://localhost:8000/docs`.
-
-### Terminal 2 — Frontend Next.js
-
-```powershell
-npm run dev
-```
-
-Aplicação em `http://localhost:3000`.
-
-### Terminal 3 (opcional) — Ollama
-
-```powershell
-ollama serve
-```
-
-### Validar que tudo subiu
+## Validar que tudo subiu
 
 ```powershell
 # Health check do backend
 curl http://localhost:8000/
 
-# Insights macro (deve trazer SELIC/IPCA reais do BCB)
+# Insights macro (SELIC/IPCA reais do BCB SGS)
 curl http://localhost:8000/api/v1/market/insights
 
 # Co-piloto via LangGraph
@@ -208,7 +168,7 @@ curl -X POST http://localhost:8000/api/v1/chat `
      -d '{"message":"Quais debêntures incentivadas BTG estão quentes?"}'
 ```
 
-Abra `http://localhost:3000` e navegue. O badge no topo do Dashboard mostra **● BCB AO VIVO** (dados reais) ou **○ MOCK LOCAL** (API offline).
+Abra `http://localhost:3000`. O badge no topo do Dashboard mostra **● BCB AO VIVO** (dados reais) ou **○ MOCK LOCAL** (API offline).
 
 ---
 
@@ -290,6 +250,10 @@ case/
 │   ├── requirements.txt
 │   └── .env.example
 │
+├── scripts/                    # automação cross-platform
+│   ├── setup.mjs               # one-shot setup (venv + deps + env)
+│   └── dev.mjs                 # roda backend + frontend juntos
+│
 ├── public/                     # assets estáticos do Next.js
 ├── package.json
 ├── tsconfig.json
@@ -304,8 +268,9 @@ case/
 ### Testes unitários (Python)
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-pytest backend/tests/ -v
+npm run test
+# ou diretamente:
+.\.venv\Scripts\python.exe -m pytest backend/tests/ -v
 ```
 
 Cobre `math_engine` (43 testes): conversões TEA (Pré, CDI%, IPCA+ multiplicativo), DU/DC base 252/365, códigos de vértice DI da B3, prêmio em bps, urgency_score.
