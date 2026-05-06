@@ -1,0 +1,183 @@
+"""StateGraph LangGraph — Router → (Screener|Macro) → Synthesizer.
+
+Padrão de construção:
+    User msg → router (classifica intent) → tool específica → synthesizer (LLM) → resposta
+
+LLM via ChatOllama. Se Ollama não estiver disponível, o synthesizer cai num
+fallback determinístico que retorna apenas a saída das tools — não derruba a API.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from functools import lru_cache
+
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.graph import END, StateGraph
+
+from backend.agents.state import AgentState, Intent
+from backend.agents.tools.screener_tool import screener_args_from_query, screener_tool
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================
+# Nós do grafo
+# ============================================================
+
+KEYWORDS_SCREENER = (
+    "oferta", "ofertas", "screener", "debênture", "debenture",
+    "cri", "cra", "cdb", "lci", "lca", "comparar", "filtrar",
+)
+KEYWORDS_MACRO = ("copom", "selic", "ipca", "macro", "cenário", "cenario", "curva")
+
+
+def router_node(state: AgentState) -> dict:
+    """Classifica a intenção do usuário a partir da última mensagem."""
+    msg = state["messages"][-1].content.lower() if state.get("messages") else ""
+    intent: Intent
+    if any(kw in msg for kw in KEYWORDS_SCREENER):
+        intent = "screener"
+    elif any(kw in msg for kw in KEYWORDS_MACRO):
+        intent = "macro"
+    else:
+        intent = "general"
+    logger.debug("Router classificou intent=%s para msg=%r", intent, msg[:80])
+    return {"intent": intent}
+
+
+def screener_node(state: AgentState) -> dict:
+    """Extrai filtros da pergunta e chama screener_tool."""
+    query = state["messages"][-1].content
+    args = screener_args_from_query(query)
+    result = screener_tool.invoke(args)
+    return {"tool_results": {"screener": result}}
+
+
+def macro_node(state: AgentState) -> dict:
+    """Resumo macro determinístico — em v1 chama Macro Calendar tool + BCB."""
+    from backend.core.mock_data import gerar_cenario_macro
+    cenario = gerar_cenario_macro()
+    eventos = "\n".join(
+        f"- {e.data.isoformat()} · {e.nome} ({e.relevancia})"
+        for e in cenario.eventos_proximos
+    )
+    resumo = (
+        f"Termômetro IA: {cenario.termometro.resumo_ia}\n\n"
+        f"SELIC: {cenario.termometro.selic_atual}% (proj 12m {cenario.termometro.selic_projecao_12m}%)\n"
+        f"IPCA 12m: {cenario.termometro.ipca_12m}%\n\n"
+        f"Eventos próximos:\n{eventos}"
+    )
+    return {"tool_results": {"macro": resumo}}
+
+
+@lru_cache(maxsize=1)
+def _ollama_llm():
+    """Carrega ChatOllama uma vez por processo. None se importação falhar."""
+    try:
+        from langchain_ollama import ChatOllama
+        host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+        model = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
+        return ChatOllama(model=model, base_url=host, temperature=0.1)
+    except ImportError as exc:
+        logger.warning("langchain-ollama indisponível: %s", exc)
+        return None
+
+
+SYSTEM_PROMPT = """Você é um analista do BTG Pactual especializado em ofertas primárias \
+de renda fixa (debêntures, CRIs, CRAs, CDBs, LCIs, LCAs, LFs).
+
+Responda à pergunta do usuário em português brasileiro, conciso, técnico mas acessível.
+Use os dados das ferramentas como fonte da verdade — cite IDs de ofertas, taxas e \
+distribuidores quando disponíveis. Se a ferramenta não encontrou dados, diga isso \
+explicitamente em vez de inventar.
+
+Sempre que possível, encerre com 'Fontes:' citando as ferramentas usadas."""
+
+
+def synthesizer_node(state: AgentState) -> dict:
+    """Junta tool results + pergunta original numa resposta natural via LLM."""
+    user_msg = state["messages"][-1].content if state.get("messages") else ""
+    tool_results = state.get("tool_results") or {}
+    tool_text = "\n\n".join(f"[{nome}]\n{conteudo}" for nome, conteudo in tool_results.items())
+
+    llm = _ollama_llm()
+    if llm is None or not tool_results:
+        # Fallback: devolve as próprias saídas das tools (ou aviso para 'general')
+        if not tool_results:
+            answer = (
+                "Não classifiquei a pergunta numa categoria com ferramenta disponível "
+                "(screener / macro). Reformule citando ofertas, instituições, ou eventos "
+                "macro que eu posso consultar."
+            )
+        else:
+            answer = (
+                f"[LLM Ollama indisponível — degraded mode]\n\n{tool_text}\n\n"
+                f"Fontes: {', '.join(tool_results.keys())}"
+            )
+        return {"final_answer": answer, "messages": [AIMessage(content=answer)]}
+
+    try:
+        prompt = (
+            f"{SYSTEM_PROMPT}\n\n"
+            f"# Pergunta do usuário\n{user_msg}\n\n"
+            f"# Saída das ferramentas\n{tool_text}\n\n"
+            f"# Resposta:"
+        )
+        response = llm.invoke(prompt)
+        answer = response.content if hasattr(response, "content") else str(response)
+    except Exception as exc:
+        logger.warning("LLM synthesizer falhou (%s); usando fallback", exc)
+        answer = (
+            f"[LLM falhou ({exc.__class__.__name__}) — degraded mode]\n\n{tool_text}\n\n"
+            f"Fontes: {', '.join(tool_results.keys())}"
+        )
+
+    return {"final_answer": answer, "messages": [AIMessage(content=answer)]}
+
+
+# ============================================================
+# Construção do grafo
+# ============================================================
+
+def _route_intent(state: AgentState) -> str:
+    intent = state.get("intent") or "general"
+    return intent if intent in ("screener", "macro") else "synthesizer"
+
+
+@lru_cache(maxsize=1)
+def build_graph():
+    """Compila e cacheia o StateGraph (1 instância por processo)."""
+    workflow = StateGraph(AgentState)
+    workflow.add_node("router", router_node)
+    workflow.add_node("screener", screener_node)
+    workflow.add_node("macro", macro_node)
+    workflow.add_node("synthesizer", synthesizer_node)
+
+    workflow.set_entry_point("router")
+    workflow.add_conditional_edges(
+        "router",
+        _route_intent,
+        {"screener": "screener", "macro": "macro", "synthesizer": "synthesizer"},
+    )
+    workflow.add_edge("screener", "synthesizer")
+    workflow.add_edge("macro", "synthesizer")
+    workflow.add_edge("synthesizer", END)
+
+    return workflow.compile()
+
+
+def processar_pergunta(pergunta: str, contexto: str | None = None) -> str:
+    """Função pública chamada pela API.
+
+    Recebe pergunta em linguagem natural; devolve resposta final do agente.
+    """
+    graph = build_graph()
+    initial: AgentState = {
+        "messages": [HumanMessage(content=pergunta)],
+        "intent": None,
+        "tool_results": {},
+        "final_answer": None,
+    }
+    final_state = graph.invoke(initial)
+    return final_state.get("final_answer") or "[agente sem resposta]"

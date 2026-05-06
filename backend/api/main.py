@@ -28,6 +28,7 @@ from backend.core.models import (
     TipoOferta,
     XAIDriver,
 )
+from backend.ingestion.macro.bcb import fetch_macro_snapshot
 
 # ============================================================
 # App
@@ -81,15 +82,27 @@ def health_check():
 class InsightsResponse(BaseModel):
     cenario: CenarioMacro
     curva_di: list[PontoCurvaDI]
+    fonte_macro: Literal["bcb_real", "mock"]
 
 
-@app.get("/api/v1/market/insights", response_model=InsightsResponse)
+@app.get("/api/v1/market/insights", response_model=InsightsResponse, response_model_by_alias=True)
 def get_insights():
     """Snapshot macro + curva DI para o Dashboard.
 
+    SELIC e IPCA12m vêm do BCB SGS em tempo real (com retry + fallback p/ mock).
     Inclui Diferencial 6 (Macro Calendar) via `cenario.eventos_proximos`.
     """
-    return InsightsResponse(cenario=gerar_cenario_macro(), curva_di=gerar_curva_di())
+    cenario = gerar_cenario_macro()
+    fonte: Literal["bcb_real", "mock"] = "mock"
+
+    snap = fetch_macro_snapshot()
+    if snap is not None:
+        cenario = cenario.model_copy(
+            update={"termometro": cenario.termometro.model_copy(update=snap.to_termometro_overrides())}
+        )
+        fonte = "bcb_real"
+
+    return InsightsResponse(cenario=cenario, curva_di=gerar_curva_di(), fonte_macro=fonte)
 
 
 # ============================================================
@@ -236,14 +249,15 @@ class ChatResponse(BaseModel):
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    """Stub do co-piloto. v1 plugará no LangGraph (`backend/agents/graph.py`)."""
-    return ChatResponse(
-        response=(
-            f"[stub v0] Recebi sua pergunta: {request.message!r}. "
-            "Em v1 isto será roteado pelo agente LangGraph com tools "
-            "(screener, xai, news_rag, macro_calendar, lastro, primario_secundario)."
-        )
-    )
+    """Co-piloto via LangGraph: router → (screener|macro) → synthesizer.
+
+    Synthesizer usa Ollama local (qwen2.5-coder por padrão) com fallback
+    determinístico se o Ollama estiver offline.
+    """
+    from backend.agents.graph import processar_pergunta
+
+    resposta = processar_pergunta(request.message, request.context)
+    return ChatResponse(response=resposta)
 
 
 # ============================================================
