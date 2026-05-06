@@ -82,6 +82,9 @@ def screener_args_from_query(query: str) -> dict[str, Any]:
     function calling. Retorna dict pronto para passar a `screener_tool.invoke()`.
     """
     q = query.lower()
+    # Singularização ingênua: remove 's' do fim de cada palavra para casar
+    # plural ("debêntures incentivadas" → "debênture incentivada").
+    q_sing = " ".join(w.rstrip("s") for w in q.split())
     args: dict[str, Any] = {"limit": 5}
 
     tipos_ordenados = [
@@ -89,7 +92,7 @@ def screener_args_from_query(query: str) -> dict[str, Any]:
         "CDB", "LCI", "LCA", "LF",
     ]
     for t in tipos_ordenados:
-        if t.lower() in q:
+        if t.lower() in q_sing:
             args["tipo"] = t
             break
 
