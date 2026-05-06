@@ -3,32 +3,61 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FileSearch, ArrowLeft, Info, CheckCircle2, TrendingUp } from 'lucide-react';
-import { 
-  gerar_ofertas_mercado, 
-  gerar_sintetica_llm, 
-  gerar_xai_drivers, 
-  gerar_historico_oferta, 
-  Oferta 
+import {
+  gerar_ofertas_mercado,
+  gerar_sintetica_llm,
+  gerar_xai_drivers,
+  gerar_historico_oferta,
+  Oferta
 } from '@/src/data/mockData';
 import { ScoreGauge } from '@/src/components/Ui';
+import { fetchOferta, fetchScreener, fetchXAI } from '@/src/lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, LineChart, Line } from 'recharts';
 
 export default function RaioXPage() {
+  const searchParams = useSearchParams();
+  const idParam = searchParams.get('id');
+
   const [oferta, setOferta] = useState<Oferta | null>(null);
   const [sintetica, setSintetica] = useState('');
   const [xaiDrivers, setXaiDrivers] = useState<any[]>([]);
   const [historico, setHistorico] = useState<any[]>([]);
 
   useEffect(() => {
-    // Para simplificar o mock, pegaremos a primeira oferta "Quente" ou a primeira disponível
-    const todasOfertas = gerar_ofertas_mercado();
-    const quente = todasOfertas.find(o => o.veredito === 'Quente') || todasOfertas[0];
-    
-    setOferta(quente);
-    setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
-    setXaiDrivers(gerar_xai_drivers(quente.taxa));
-    setHistorico(gerar_historico_oferta(quente.taxa, 12));
-  }, []);
+    const ctrl = new AbortController();
+    (async () => {
+      // 1) Tenta API: ID da query string OR primeira oferta Quente do screener
+      let alvoId = idParam;
+      if (!alvoId) {
+        const lista = await fetchScreener({ limit: 50 }, ctrl.signal);
+        const quenteApi = lista?.find((o) => o.veredito === 'Quente') || lista?.[0];
+        alvoId = quenteApi?.id ?? null;
+      }
+
+      if (alvoId) {
+        const [oApi, xApi] = await Promise.all([
+          fetchOferta(alvoId, ctrl.signal),
+          fetchXAI(alvoId, ctrl.signal),
+        ]);
+        if (oApi && xApi) {
+          setOferta(oApi);
+          setSintetica(xApi.sintetica_llm);
+          setXaiDrivers(xApi.drivers);
+          setHistorico(xApi.historico_12m);
+          return;
+        }
+      }
+
+      // 2) Fallback offline → mock TS
+      const todasOfertas = gerar_ofertas_mercado();
+      const quente = todasOfertas.find((o) => o.veredito === 'Quente') || todasOfertas[0];
+      setOferta(quente);
+      setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
+      setXaiDrivers(gerar_xai_drivers(quente.taxa));
+      setHistorico(gerar_historico_oferta(quente.taxa, 12));
+    })();
+    return () => ctrl.abort();
+  }, [idParam]);
 
   if (!oferta) return <div style={{ padding: '40px' }}>Carregando motor XAI...</div>;
 

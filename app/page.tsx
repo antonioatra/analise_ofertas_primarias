@@ -3,15 +3,32 @@
 import React, { useEffect, useState } from 'react';
 import { gerar_cenario_macro, gerar_curva_di, CenarioMacro } from '@/src/data/mockData';
 import { InsightCard, AnomaliaCard, TrendCard, Metric, CurvaDIChart } from '@/src/components/Ui';
+import { fetchInsights } from '@/src/lib/api';
 import { Activity, TrendingUp, AlertTriangle } from 'lucide-react';
+
+type FonteMacro = 'bcb_real' | 'mock';
 
 export default function DashboardPage() {
   const [macro, setMacro] = useState<CenarioMacro | null>(null);
   const [curva, setCurva] = useState<any[]>([]);
+  const [fonte, setFonte] = useState<FonteMacro>('mock');
 
   useEffect(() => {
-    setMacro(gerar_cenario_macro());
-    setCurva(gerar_curva_di());
+    const ctrl = new AbortController();
+    (async () => {
+      const real = await fetchInsights(ctrl.signal);
+      if (real) {
+        setMacro(real.cenario as unknown as CenarioMacro);
+        setCurva(real.curva_di);
+        setFonte(real.fonte_macro);
+      } else {
+        // API offline → fallback ao mock TS
+        setMacro(gerar_cenario_macro());
+        setCurva(gerar_curva_di());
+        setFonte('mock');
+      }
+    })();
+    return () => ctrl.abort();
   }, []);
 
   if (!macro) return null;
@@ -27,7 +44,18 @@ export default function DashboardPage() {
           </h1>
           <p>Cockpit de cenário — visão em tempo real do mercado de crédito</p>
         </div>
-        <div>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <span style={{
+            display: 'inline-block',
+            padding: '6px 16px',
+            borderRadius: '9999px',
+            background: fonte === 'bcb_real' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+            color: fonte === 'bcb_real' ? 'var(--success)' : 'var(--warning)',
+            fontFamily: "'Space Grotesk', sans-serif",
+            fontSize: '12px',
+            fontWeight: 600,
+            letterSpacing: '0.04em'
+          }}>{fonte === 'bcb_real' ? '● BCB AO VIVO' : '○ MOCK LOCAL'}</span>
           <span style={{
             display: 'inline-block',
             padding: '6px 16px',

@@ -2,37 +2,45 @@
 
 import React, { useState } from 'react';
 import { MessageSquare, Zap, Send } from 'lucide-react';
+import { postChat } from '@/src/lib/api';
+
+interface Mensagem {
+  role: 'user' | 'assistant';
+  content: string;
+}
 
 export default function CopilotoPage() {
-  const [messages, setMessages] = useState([
-    { role: 'assistant', content: 'Olá! Sou seu Motor XAI e Co-Piloto. Estou conectado à rede de 20 instituições e monitorando 128 ofertas. Como posso ajudar com sua alocação hoje?' }
+  const [messages, setMessages] = useState<Mensagem[]>([
+    {
+      role: 'assistant',
+      content:
+        'Olá! Sou o agente de ofertas primárias. Posso filtrar debêntures, CRIs, CRAs e CDBs por distribuidor (BTG/XP), explicar anomalias, ou contextualizar com macro/COPOM. Pergunte algo.'
+    }
   ]);
   const [input, setInput] = useState('');
+  const [pensando, setPensando] = useState(false);
 
-  const handleSend = () => {
-    if (!input.trim()) return;
+  const handleSend = async () => {
+    const pergunta = input.trim();
+    if (!pergunta || pensando) return;
 
-    const newMsgs = [...messages, { role: 'user', content: input }];
-    setMessages(newMsgs);
+    setMessages((prev) => [...prev, { role: 'user', content: pergunta }]);
     setInput('');
-    
-    // Simula resposta XAI
-    setTimeout(() => {
-      let resposta = `Com base nos dados atuais, a curva DI precifica estabilidade com leve viés de queda. Sugiro analisarmos o Screener para ofertas ${input.includes('CDB') ? 'de CDB ' : ''}com score acima de 85/100.`;
-      
-      if (input.toLowerCase().includes('lci') || input.toLowerCase().includes('lca')) {
-        resposta = `O spread ajustado a risco entre LCI e CDB está comprimido hoje. Instituições médias estão oferecendo LCI a 93% do CDI, que para a alíquota de 22,5% equivale a quase 120% do CDI. Posso redirecionar nosso filtro do screener para isso se quiser.`;
-      }
+    setPensando(true);
 
-      setMessages(prev => [...prev, { role: 'assistant', content: resposta }]);
-    }, 800);
+    const resposta = await postChat(pergunta);
+    const conteudo = resposta?.response
+      ?? '[API offline] Não consegui falar com o agente LangGraph. Verifique se o backend está rodando em http://localhost:8000.';
+
+    setMessages((prev) => [...prev, { role: 'assistant', content: conteudo }]);
+    setPensando(false);
   };
 
   const sugestoes = [
-    "Qual o melhor CDB hoje?",
-    "Comparar LCI vs LCA",
-    "Explicar a última anomalia do mercado",
-    "Mostrar resumo da Curva DI"
+    'Quais debêntures incentivadas BTG estão mais quentes?',
+    'Compare CRI e CRA com IPCA+',
+    'O que muda com o próximo COPOM?',
+    'Mostre ofertas com janela urgente'
   ];
 
   return (
@@ -57,13 +65,28 @@ export default function CopilotoPage() {
                 borderRadius: '12px',
                 border: m.role === 'user' ? 'none' : '1px solid var(--border)',
                 maxWidth: '80%',
-                lineHeight: 1.6
+                lineHeight: 1.6,
+                whiteSpace: 'pre-wrap'
               }}>
-                {m.role === 'assistant' && <div style={{ fontSize: '13px', color: 'var(--primary-light)', marginBottom: '8px', fontWeight: 600 }}>🤖 Co-Piloto XAI</div>}
+                {m.role === 'assistant' && <div style={{ fontSize: '13px', color: 'var(--primary-light)', marginBottom: '8px', fontWeight: 600 }}>🤖 Agente</div>}
                 {m.role === 'user' && <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.7)', marginBottom: '8px', fontWeight: 600 }}>👤 Você</div>}
                 <div>{m.content}</div>
               </div>
             ))}
+            {pensando && (
+              <div style={{
+                alignSelf: 'flex-start',
+                background: 'var(--surface-hover)',
+                padding: '12px 16px',
+                borderRadius: '12px',
+                border: '1px solid var(--border)',
+                color: 'var(--text-muted)',
+                fontStyle: 'italic',
+                fontSize: '13px'
+              }}>
+                Agente pensando…
+              </div>
+            )}
           </div>
           
           <div style={{ padding: '16px', background: 'var(--surface-hover)', borderTop: '1px solid var(--border)' }}>

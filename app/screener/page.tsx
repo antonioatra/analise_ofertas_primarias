@@ -2,15 +2,28 @@
 
 import React, { useState, useEffect } from 'react';
 import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
+import { fetchScreener } from '@/src/lib/api';
 import { Filter, AlertCircle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 
 export default function ScreenerPage() {
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [filtroProduto, setFiltroProduto] = useState('Todos');
   const [filtroRisco, setFiltroRisco] = useState('Todos');
-  
+  const [fonte, setFonte] = useState<'api' | 'mock'>('mock');
+
   useEffect(() => {
-    setOfertas(gerar_ofertas_mercado());
+    const ctrl = new AbortController();
+    (async () => {
+      const real = await fetchScreener({ limit: 500 }, ctrl.signal);
+      if (real && real.length > 0) {
+        setOfertas(real);
+        setFonte('api');
+      } else {
+        setOfertas(gerar_ofertas_mercado());
+        setFonte('mock');
+      }
+    })();
+    return () => ctrl.abort();
   }, []);
 
   const produtos = ['Todos', ...Array.from(new Set(ofertas.map(o => o.produto)))];
@@ -27,11 +40,23 @@ export default function ScreenerPage() {
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
       {/* Header */}
-      <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-        <Filter style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
-        Screener de Mercado
-      </h1>
-      <p style={{ marginBottom: '24px' }}>Comparador inteligente de ofertas — filtros cruzados e scoring de oportunidade</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
+          <Filter style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          Screener de Mercado
+        </h1>
+        <span style={{
+          padding: '6px 14px',
+          borderRadius: '9999px',
+          background: fonte === 'api' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+          color: fonte === 'api' ? 'var(--success)' : 'var(--warning)',
+          fontFamily: "'Space Grotesk', sans-serif",
+          fontSize: '11px',
+          fontWeight: 600,
+          letterSpacing: '0.04em'
+        }}>{fonte === 'api' ? '● API' : '○ MOCK'}</span>
+      </div>
+      <p style={{ marginBottom: '24px' }}>Agente de ofertas primárias — filtros cruzados, lastro e janela de reserva</p>
 
       {/* KPI Row */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
