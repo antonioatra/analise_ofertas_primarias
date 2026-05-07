@@ -12,10 +12,13 @@ import logging
 import os
 from functools import lru_cache
 
+import re
+
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, StateGraph
 
 from backend.agents.state import AgentState, Intent
+from backend.agents.tools.compare_tool import compare_tool
 from backend.agents.tools.screener_tool import screener_args_from_query, screener_tool
 
 logger = logging.getLogger(__name__)
@@ -27,22 +30,39 @@ logger = logging.getLogger(__name__)
 
 KEYWORDS_SCREENER = (
     "oferta", "ofertas", "screener", "debênture", "debenture",
-    "cri", "cra", "cdb", "lci", "lca", "comparar", "filtrar",
+    "cri", "cra", "cdb", "lci", "lca", "filtrar",
 )
 KEYWORDS_MACRO = ("copom", "selic", "ipca", "macro", "cenário", "cenario", "curva")
+KEYWORDS_COMPARE = (
+    "comparar", "comparação", "comparacao", "vs", " versus ",
+    "qual é melhor", "qual e melhor", "qual a melhor", "diferença",
+    "diferenca", "head-to-head", "head to head",
+)
+
+# Regex para extrair IDs de oferta (formato OF-NNNN) da pergunta
+ID_PATTERN = re.compile(r"\bOF-\d{4}\b", re.IGNORECASE)
 
 
 def router_node(state: AgentState) -> dict:
-    """Classifica a intenção do usuário a partir da última mensagem."""
-    msg = state["messages"][-1].content.lower() if state.get("messages") else ""
+    """Classifica a intenção do usuário a partir da última mensagem.
+
+    Prioridade: compare (se 2+ IDs OF-NNNN OU keyword de comparação)
+              > screener > macro > general.
+    """
+    msg = state["messages"][-1].content if state.get("messages") else ""
+    msg_low = msg.lower()
+    ids = ID_PATTERN.findall(msg)
+
     intent: Intent
-    if any(kw in msg for kw in KEYWORDS_SCREENER):
+    if len(ids) >= 2 or any(kw in msg_low for kw in KEYWORDS_COMPARE):
+        intent = "compare"
+    elif any(kw in msg_low for kw in KEYWORDS_SCREENER):
         intent = "screener"
-    elif any(kw in msg for kw in KEYWORDS_MACRO):
+    elif any(kw in msg_low for kw in KEYWORDS_MACRO):
         intent = "macro"
     else:
         intent = "general"
-    logger.debug("Router classificou intent=%s para msg=%r", intent, msg[:80])
+    logger.debug("Router classificou intent=%s para msg=%r (ids=%s)", intent, msg_low[:80], ids)
     return {"intent": intent}
 
 
@@ -52,6 +72,26 @@ def screener_node(state: AgentState) -> dict:
     args = screener_args_from_query(query)
     result = screener_tool.invoke(args)
     return {"tool_results": {"screener": result}}
+
+
+def compare_node(state: AgentState) -> dict:
+    """Extrai 2 IDs de oferta da pergunta e chama compare_tool.
+
+    Se não houver 2 IDs explícitos, devolve mensagem orientadora.
+    """
+    query = state["messages"][-1].content
+    ids = ID_PATTERN.findall(query)
+    ids_norm = [i.upper() for i in ids]
+
+    if len(ids_norm) < 2:
+        result = (
+            "Para comparar, cite 2 IDs de ofertas (formato OF-NNNN). "
+            "Exemplo: 'Compare OF-1000 com OF-1210'."
+        )
+    else:
+        result = compare_tool.invoke({"id_a": ids_norm[0], "id_b": ids_norm[1]})
+
+    return {"tool_results": {"compare": result}}
 
 
 def macro_node(state: AgentState) -> dict:
@@ -142,7 +182,7 @@ def synthesizer_node(state: AgentState) -> dict:
 
 def _route_intent(state: AgentState) -> str:
     intent = state.get("intent") or "general"
-    return intent if intent in ("screener", "macro") else "synthesizer"
+    return intent if intent in ("screener", "macro", "compare") else "synthesizer"
 
 
 @lru_cache(maxsize=1)
@@ -152,16 +192,23 @@ def build_graph():
     workflow.add_node("router", router_node)
     workflow.add_node("screener", screener_node)
     workflow.add_node("macro", macro_node)
+    workflow.add_node("compare", compare_node)
     workflow.add_node("synthesizer", synthesizer_node)
 
     workflow.set_entry_point("router")
     workflow.add_conditional_edges(
         "router",
         _route_intent,
-        {"screener": "screener", "macro": "macro", "synthesizer": "synthesizer"},
+        {
+            "screener": "screener",
+            "macro": "macro",
+            "compare": "compare",
+            "synthesizer": "synthesizer",
+        },
     )
     workflow.add_edge("screener", "synthesizer")
     workflow.add_edge("macro", "synthesizer")
+    workflow.add_edge("compare", "synthesizer")
     workflow.add_edge("synthesizer", END)
 
     return workflow.compile()

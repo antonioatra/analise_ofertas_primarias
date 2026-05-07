@@ -1,6 +1,6 @@
 // Cliente da API FastAPI — tipado, com fallback gracioso pra mock se offline.
 
-import type { CenarioMacro, Oferta, XAIDriver } from '@/src/data/mockData';
+import type { CenarioMacro, ComparacaoOfertas, Oferta, XAIDriver } from '@/src/data/mockData';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -114,3 +114,9 @@ export const fetchPrimarioSecundario = (id: string, signal?: AbortSignal) =>
 
 export const postChat = (message: string, context?: string, signal?: AbortSignal) =>
   apiPost<{ response: string }>('/api/v1/chat', { message, context }, signal);
+
+export const fetchCompare = (idA: string, idB: string, signal?: AbortSignal) =>
+  apiGet<ComparacaoOfertas>(
+    `/api/v1/compare?id_a=${encodeURIComponent(idA)}&id_b=${encodeURIComponent(idB)}`,
+    signal,
+  );

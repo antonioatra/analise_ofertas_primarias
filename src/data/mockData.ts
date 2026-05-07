@@ -375,6 +375,34 @@ export function gerar_ofertas_mercado(): Oferta[] {
 }
 
 // ============================================================
+// COMPARADOR (Diferencial 7)
+// ============================================================
+
+export type VencedorCriterio = 'A' | 'B' | 'empate' | 'n/a';
+
+export interface CriterioComparacao {
+  criterio: string;
+  valor_a: string;
+  valor_b: string;
+  vencedor: VencedorCriterio;
+  explicacao: string;
+  peso: number;
+}
+
+export interface ComparacaoOfertas {
+  oferta_a_id: string;
+  oferta_b_id: string;
+  criterios: CriterioComparacao[];
+  score_a: number;
+  score_b: number;
+  vencedor_geral: VencedorCriterio;
+  sintese: string;
+  recomendacao_conservador: string;
+  recomendacao_arrojado: string;
+  alerta_compatibilidade: string | null;
+}
+
+// ============================================================
 // LLM SÍNTESE & XAI
 // ============================================================
 

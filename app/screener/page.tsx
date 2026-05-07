@@ -1,15 +1,32 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
 import { fetchScreener } from '@/src/lib/api';
-import { Filter, AlertCircle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { Filter, AlertCircle, ArrowUpRight, CheckCircle2, GitCompare } from 'lucide-react';
 
 export default function ScreenerPage() {
+  const router = useRouter();
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [filtroProduto, setFiltroProduto] = useState('Todos');
   const [filtroRisco, setFiltroRisco] = useState('Todos');
   const [fonte, setFonte] = useState<'api' | 'mock'>('mock');
+  const [selecionadas, setSelecionadas] = useState<string[]>([]);
+
+  function toggleSelecao(id: string) {
+    setSelecionadas((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id]; // mantém só as 2 últimas
+      return [...prev, id];
+    });
+  }
+
+  function compararSelecionadas() {
+    if (selecionadas.length === 2) {
+      router.push(`/compare?a=${selecionadas[0]}&b=${selecionadas[1]}`);
+    }
+  }
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -98,11 +115,72 @@ export default function ScreenerPage() {
         </div>
       </div>
 
+      {/* Barra de comparação (sticky) */}
+      {selecionadas.length > 0 && (
+        <div style={{
+          position: 'sticky',
+          top: '8px',
+          zIndex: 10,
+          background: 'linear-gradient(to right, #102034, #1b2b3f)',
+          border: '1px solid var(--primary-light)',
+          borderRadius: '12px',
+          padding: '14px 20px',
+          marginBottom: '16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <GitCompare size={18} color="var(--primary-light)" />
+            <span style={{ fontSize: '14px' }}>
+              <strong>{selecionadas.length}/2</strong> selecionada{selecionadas.length === 1 ? '' : 's'} para comparar:{' '}
+              <span style={{ fontFamily: "'Space Grotesk'", color: 'var(--primary-light)' }}>
+                {selecionadas.join(' vs ')}
+              </span>
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => setSelecionadas([])}
+              style={{
+                padding: '8px 14px',
+                background: 'transparent',
+                color: 'var(--text-muted)',
+                border: '1px solid var(--border)',
+                borderRadius: '6px',
+                fontSize: '13px',
+                cursor: 'pointer',
+              }}
+            >Limpar</button>
+            <button
+              onClick={compararSelecionadas}
+              disabled={selecionadas.length !== 2}
+              style={{
+                padding: '8px 16px',
+                background: selecionadas.length === 2 ? 'var(--primary)' : 'rgba(255,255,255,0.05)',
+                color: selecionadas.length === 2 ? '#fff' : 'var(--text-muted)',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: selecionadas.length === 2 ? 'pointer' : 'not-allowed',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              Comparar <ArrowUpRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tabela de Ofertas */}
       <div style={{ background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
         <table>
           <thead>
             <tr>
+              <th style={{ width: '40px' }}></th>
               <th>Instituição</th>
               <th>Produto</th>
               <th>Taxa</th>
@@ -113,42 +191,54 @@ export default function ScreenerPage() {
             </tr>
           </thead>
           <tbody>
-            {filtradas.slice(0, 30).map((o, i) => (
-              <tr key={i}>
-                <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{o.instituicao} <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span></td>
-                <td>{o.produto}</td>
-                <td style={{ fontFamily: "'Space Grotesk'" }}>{o.taxa}{o.unidade}</td>
-                <td>{o.prazo_label}</td>
-                <td>
-                  <span style={{
-                    padding: '4px 10px',
-                    borderRadius: '9999px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    background: o.veredito === 'Quente' ? 'rgba(78, 222, 163, 0.12)' : o.veredito === 'Morna' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                    color: o.veredito === 'Quente' ? 'var(--success)' : o.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)'
-                  }}>
-                    {o.veredito}
-                  </span>
-                </td>
-                <td>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ width: '100px', height: '6px', background: 'var(--background)', borderRadius: '3px' }}>
-                      <div style={{
-                        width: `${o.score_oportunidade}%`, height: '100%', borderRadius: '3px',
-                        background: o.score_oportunidade >= 80 ? 'var(--success)' : o.score_oportunidade >= 50 ? 'var(--warning)' : 'var(--danger)'
-                      }} />
+            {filtradas.slice(0, 30).map((o, i) => {
+              const checada = selecionadas.includes(o.id);
+              return (
+                <tr key={i} style={checada ? { background: 'rgba(173, 198, 255, 0.06)' } : {}}>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={checada}
+                      onChange={() => toggleSelecao(o.id)}
+                      title="Selecionar para comparar (máx 2)"
+                      style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: 'var(--primary)' }}
+                    />
+                  </td>
+                  <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{o.instituicao} <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span></td>
+                  <td>{o.produto}</td>
+                  <td style={{ fontFamily: "'Space Grotesk'" }}>{o.taxa}{o.unidade}</td>
+                  <td>{o.prazo_label}</td>
+                  <td>
+                    <span style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      background: o.veredito === 'Quente' ? 'rgba(78, 222, 163, 0.12)' : o.veredito === 'Morna' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                      color: o.veredito === 'Quente' ? 'var(--success)' : o.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)'
+                    }}>
+                      {o.veredito}
+                    </span>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ width: '100px', height: '6px', background: 'var(--background)', borderRadius: '3px' }}>
+                        <div style={{
+                          width: `${o.score_oportunidade}%`, height: '100%', borderRadius: '3px',
+                          background: o.score_oportunidade >= 80 ? 'var(--success)' : o.score_oportunidade >= 50 ? 'var(--warning)' : 'var(--danger)'
+                        }} />
+                      </div>
+                      <span style={{ fontSize: '13px', fontFamily: "'Space Grotesk'" }}>{o.score_oportunidade}</span>
                     </div>
-                    <span style={{ fontSize: '13px', fontFamily: "'Space Grotesk'" }}>{o.score_oportunidade}</span>
-                  </div>
-                </td>
-                <td>
-                  <a href={`/raio-x`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '13px', border: '1px solid var(--border)', padding: '6px 12px', borderRadius: '4px' }}>
-                    Raio-X <ArrowUpRight size={14} />
-                  </a>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td>
+                    <a href={`/raio-x?id=${o.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '13px', border: '1px solid var(--border)', padding: '6px 12px', borderRadius: '4px' }}>
+                      Raio-X <ArrowUpRight size={14} />
+                    </a>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {filtradas.length > 30 && (
@@ -157,6 +247,10 @@ export default function ScreenerPage() {
           </div>
         )}
       </div>
+
+      <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '12px', textAlign: 'center' }}>
+        💡 Marque até 2 ofertas para comparar head-to-head com decomposição por critério ponderado.
+      </p>
     </div>
   );
 }
