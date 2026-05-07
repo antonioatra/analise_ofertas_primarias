@@ -28,7 +28,7 @@ Sistema multi-camada que coleta, normaliza e contextualiza **ofertas primárias*
 
 A solução vai além de um comparador: é um **agente** que analisa ofertas primárias e contextualiza cada decisão com fatores macroeconômicos, notícias do emissor e drivers explicáveis.
 
-### Os 6 diferenciais
+### Os 7 diferenciais
 
 | # | Diferencial | O que entrega |
 |---|---|---|
@@ -38,6 +38,7 @@ A solução vai além de um comparador: é um **agente** que analisa ofertas pri
 | 4 | **Macro-XAI Waterfall** | Decomposição explicável da taxa em fatores (Curva DI base + Spread + Prêmio Prazo + Setor + Macro). |
 | 5 | **Co-piloto RAG** | Agente com tools que cita notícias do emissor com data/fonte/link. |
 | 6 | **Macro Calendar Awareness** | Alerta quando ofertas fecham próximas a COPOM, IPCA, leilão Tesouro. |
+| 7 | **Comparador Head-to-Head** | A vs B em 8 critérios ponderados, vencedor por critério com explicação curta, score 0–100, síntese natural e recomendação por perfil (conservador/arrojado). |
 
 ### Escopo
 
@@ -183,7 +184,8 @@ Abra `http://localhost:3000`. O badge no topo do Dashboard mostra **● BCB AO V
 | `GET` | `/api/v1/offer/{id}/xai` | Waterfall XAI + síntese LLM + histórico 12m |
 | `GET` | `/api/v1/offer/{id}/lastro` | Diferencial 1 — apenas CRI/CRA |
 | `GET` | `/api/v1/offer/{id}/primario-secundario` | Diferencial 2 — prêmio em bps |
-| `POST` | `/api/v1/chat` | Co-piloto via LangGraph |
+| `GET` | `/api/v1/compare?id_a=X&id_b=Y` | Diferencial 7 — comparador head-to-head |
+| `POST` | `/api/v1/chat` | Co-piloto via LangGraph (router → screener \| macro \| compare → synthesizer) |
 
 ### Filtros do screener
 

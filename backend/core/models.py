@@ -6,7 +6,7 @@ TypeScript precisa mudar junto.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -88,6 +88,75 @@ class PontoCurvaDI(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class TituloTesouro(BaseModel):
+    """Título público em distribuição no Tesouro Direto (fonte: Tesouro Transparente)."""
+    tipo: str          # LFT, LTN, NTN-B, NTN-F, NTN-B Principal
+    vencimento: date
+    taxa_compra: float  # % a.a.
+    taxa_venda: float
+    pu_compra: float    # BRL
+    pu_venda: float
+    data_base: date     # dia da cotação
+
+
+class Noticia(BaseModel):
+    """Notícia agregada de feeds RSS públicos (Diferencial 5)."""
+    titulo: str
+    fonte: str          # G1 Economia | InfoMoney | Brazil Journal
+    publicada_em: datetime
+    url: str
+    resumo: str         # snippet/description (truncado em 500 chars)
+    emissores_match: list[str] = Field(default_factory=list)  # emissores citados
+
+
+class PrecoSecundario(BaseModel):
+    """Cotação de debênture (ou letra) no mercado secundário.
+
+    Fonte pública: ANBIMA publica TXT diário em
+    `anbima.com.br/informacoes/merc-sec-debentures/arqs/db<YYMMDD>.txt`
+    (sem auth, sob arquivo público; complemento gratuito ao secundário do B3).
+    """
+    codigo: str                                 # ex: "AALM12"
+    emissor: str                                # ex: "AURA ALMAS MINERACAO S.A."
+    vencimento: date | None = None
+    indexador: str                              # ex: "DI + 1,6%", "IPCA + 6,5%"
+    taxa_compra: float | None = None            # %
+    taxa_venda: float | None = None             # %
+    taxa_indicativa: float | None = None        # ANBIMA referência
+    desvio_padrao: float | None = None
+    pu: float | None = None                     # preço unitário em BRL
+    duration: float | None = None               # em anos
+    data_referencia: date
+
+
+class OfertaCVM(BaseModel):
+    """Oferta primária registrada na CVM sob Resolução 160 (regime atual desde 2022).
+
+    Fonte: dados.cvm.gov.br/dados/OFERTA/DISTRIB/DADOS/oferta_distribuicao.zip,
+    arquivo `oferta_resolucao_160.csv`.
+
+    NÃO inclui taxa/indexador (esses vêm do prospecto, não da CVM). Para
+    cruzar com pricing usar ANBIMA Data em conjunto (v1).
+    """
+    numero_requerimento: str
+    numero_processo: str | None = None
+    valor_mobiliario: str               # "Debêntures", "CRA", "CRI", "Cotas de FIDC"
+    nome_emissor: str
+    cnpj_emissor: str | None = None
+    nome_lider: str | None = None       # banco coordenador líder
+    tipo_oferta: str                    # PRIMARIA / SECUNDARIA
+    data_requerimento: date | None = None
+    data_registro: date | None = None
+    data_encerramento: date | None = None
+    status: str                         # ex: "Oferta Encerrada", "Em Análise"
+    qtde_total_registrada: float | None = None
+    valor_total_registrado: float | None = None
+    titulo_incentivado: bool = False    # Lei 12.431
+    titulo_sustentavel: bool = False
+    publico_alvo: str | None = None
+    em_distribuicao: bool = False       # derivado: encerramento futuro ou nulo
+
+
 # ============================================================
 # Ofertas Primárias
 # ============================================================
@@ -113,6 +182,33 @@ class XAIDriver(BaseModel):
 class HistoricoTaxa(BaseModel):
     mes: str
     taxa: float
+
+
+VencedorCriterio = Literal["A", "B", "empate", "n/a"]
+
+
+class CriterioComparacao(BaseModel):
+    """Diferencial 7 — uma dimensão da comparação entre duas ofertas."""
+    criterio: str                      # ex: "Taxa Efetiva Anual"
+    valor_a: str                       # display de A (já formatado)
+    valor_b: str                       # display de B
+    vencedor: VencedorCriterio         # quem vence neste critério
+    explicacao: str                    # por que vence (1 frase)
+    peso: float = Field(ge=0, le=1)    # importância no score final
+
+
+class ComparacaoOfertas(BaseModel):
+    """Diferencial 7 — comparação A vs B com vencedor por critério + síntese."""
+    oferta_a_id: str
+    oferta_b_id: str
+    criterios: list[CriterioComparacao]
+    score_a: float = Field(ge=0, le=100)
+    score_b: float = Field(ge=0, le=100)
+    vencedor_geral: VencedorCriterio
+    sintese: str                       # parágrafo natural com o porquê
+    recomendacao_conservador: str      # por perfil
+    recomendacao_arrojado: str
+    alerta_compatibilidade: str | None = None  # ex: "tipos diferentes — comparação limitada"
 
 
 class Oferta(BaseModel):

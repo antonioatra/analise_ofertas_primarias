@@ -61,7 +61,7 @@ A solução vai além do que o TAPI cobra ao trocar a recomendação Streamlit p
 
 ---
 
-## 4. Os 6 Diferenciais ("ir além" — gaps reais do mercado)
+## 4. Os 7 Diferenciais ("ir além" — gaps reais do mercado)
 
 | # | Diferencial | Camada | Saída visível |
 |---|-------------|--------|---------------|
@@ -71,6 +71,7 @@ A solução vai além do que o TAPI cobra ao trocar a recomendação Streamlit p
 | 4 | **Macro-XAI Waterfall** | `backend/ml/xai_explainer.py` (SHAP) | Gráfico Recharts de cascata no Raio-X (Curva DI → Spread → Prêmio Prazo → ...). |
 | 5 | **Co-piloto RAG (notícias)** | Ingestão de news + `pgvector` + tool RAG | Co-piloto cita notícias do emissor com data/fonte/link. |
 | 6 | **Macro Calendar Awareness** | `backend/agents/tools/macro_calendar.py` | Badge no Dashboard: "COPOM em 3d" + alerta de janelas que fecham antes de eventos. |
+| 7 | **Comparador Head-to-Head** | `backend/core/comparator.py` + `agents/tools/compare_tool.py` | Página `/compare?a=X&b=Y` com decomposição em 8 critérios ponderados, score 0–100 por lado, vencedor por critério com explicação curta, síntese natural e 2 recomendações (conservador / arrojado). |
 
 ---
 

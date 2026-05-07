@@ -152,7 +152,7 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 
 ---
 
-## 4. Mapeamento dos 6 Diferenciais → Componentes
+## 4. Mapeamento dos 7 Diferenciais → Componentes
 
 | Diferencial | Camada | Arquivos principais | Saída na UI |
 |-------------|--------|---------------------|-------------|
@@ -162,6 +162,7 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 | **4. Macro-XAI Waterfall** | ML + UI | `backend/ml/xai_explainer.py`, componente Recharts | Gráfico de cascata no Raio-X (Curva DI → fatores → Taxa Final). |
 | **5. Co-piloto RAG (notícias)** | Ingestão + Tool | `backend/ingestion/news/`, `backend/agents/tools/news_rag_tool.py` | Co-piloto cita notícias com data/fonte/link. |
 | **6. Macro Calendar Awareness** | Tool + UI | `backend/agents/tools/macro_calendar_tool.py` | Badge no Dashboard + alerta de janelas pré-COPOM. |
+| **7. Comparador Head-to-Head** | Domínio + Tool + UI | `backend/core/comparator.py`, `backend/agents/tools/compare_tool.py`, `app/compare/page.tsx` | Página `/compare?a=X&b=Y`: 8 critérios ponderados (TEA, score, rating, lastro, prêmio, urgência, ticket, incentivo fiscal), vencedor por critério, score 0–100, síntese natural e 2 recomendações (conservador / arrojado). Acessível pela tabela do Screener (multi-select de 2 ofertas) e pelo Co-piloto (intent "compare" via 2 IDs OF-NNNN). |
 
 ---
 

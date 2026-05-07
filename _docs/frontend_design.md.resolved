@@ -17,8 +17,9 @@ A interface é a janela do agente — não um depósito de tabelas. Cada tela te
 ```
 app/
 ├── page.tsx                  # Dashboard Macro (Cockpit)
-├── screener/page.tsx         # Screener de Ofertas Primárias
+├── screener/page.tsx         # Screener de Ofertas Primárias (multi-select pra comparar)
 ├── raio-x/[id]/page.tsx      # Raio-X (XAI) por oferta
+├── compare/page.tsx          # Comparador Head-to-Head (Diferencial 7)
 └── copiloto/page.tsx         # Chat com agente
 ```
 
@@ -116,7 +117,7 @@ Cada tela permite saltar para qualquer outra; o estado da seleção (oferta atua
 
 ---
 
-## Mapeamento dos 6 Diferenciais nas Telas
+## Mapeamento dos 7 Diferenciais nas Telas
 
 | Diferencial | Onde aparece |
 |-------------|--------------|
@@ -126,6 +127,35 @@ Cada tela permite saltar para qualquer outra; o estado da seleção (oferta atua
 | **4. Macro-XAI Waterfall** | Gráfico de cascata no Raio-X (componente principal) |
 | **5. Co-piloto RAG (notícias)** | Bloco "Notícias do Emissor" no Raio-X + citações no Co-piloto |
 | **6. Macro Calendar** | Bloco no Dashboard + alerta nas ofertas com janela pré-evento |
+| **7. Comparador Head-to-Head** | Página `/compare` dedicada — entry pelo Screener (checkbox em 2 ofertas → barra sticky → "Comparar"), por URL `/compare?a=X&b=Y` ou via Co-piloto ("Compare OF-1000 com OF-1210"). |
+
+### Detalhe da Tela 5 — Compare (Diferencial 7)
+
+**Pré-condição:** query `?a=OF-XXXX&b=OF-YYYY`. Sem isso, mostra erro orientativo + botão pro Screener.
+
+**Layout (top → bottom):**
+1. Botão "← Voltar para o Screener"
+2. **Header**: título "Comparador Head-to-Head" + uma linha resumindo o vencedor.
+3. **Alerta de compatibilidade** (se aplicável): tipos diferentes, prazos muito distintos.
+4. **Cards lado a lado** (A | troféu/empate | B): emissor, tipo, taxa, prazo, score 0–100 com barra de progresso. Card vencedor recebe borda verde + ícone de troféu.
+5. **Síntese**: parágrafo gerado deterministicamente (substituível pelo LLM em v1) explicando quem vence em quais critérios.
+6. **Tabela de critérios** (8 linhas): critério | valor A | valor B | vencedor (pill) | peso. Valor do vencedor em verde + bold; valor do perdedor neutro.
+7. **Recomendações por perfil** (2 cards): 🛡 Conservador (prioriza rating + lastro), ⚡ Arrojado (prioriza TEA + score). Cada um com `dangerouslySetInnerHTML` minimal pra renderizar `**negrito**` na recomendação.
+8. **Links rápidos**: "Raio-X de A" / "Raio-X de B".
+
+**Os 8 critérios** (ver `backend/core/comparator.py` para fórmulas):
+| Critério | Peso | Como decide |
+|---|---|---|
+| Taxa Efetiva Anual (TEA) | 30% | Maior TEA vence; empate se diff < 5 bps. Aplica `to_tea()` para uniformizar Pré/CDI/IPCA+. |
+| Score de Oportunidade | 20% | Maior `score_oportunidade` vence; empate se diff < 3 pts. |
+| Rating de Crédito | 15% | Letra melhor (AAA > AA+ > AA > AA- > A+ ...) vence. |
+| Qualidade do Lastro | 10% | Apenas CRI/CRA: maior `lastro.quality_score` vence; "n/a" sai do denominador. |
+| Prêmio Primário ↔ Secundário | 10% | Maior `premio_bps` positivo vence; "n/a" sai do denominador. |
+| Janela de Reserva (urgência) | 5% | **Menor** `urgency_score` vence (mais tempo = melhor pro investidor analisar). |
+| Valor Mínimo | 5% | Menor ticket vence (mais acessível). |
+| Incentivo Fiscal (IR PF) | 5% | Debênture Incentivada / LCI / LCA isentas vencem tributadas. |
+
+Empates dividem o peso 50/50 entre A e B. Score final é normalizado para 0–100 (denominador = soma dos pesos não-`n/a`). Vencedor geral = quem tiver score >= 5 pontos a mais; se < 5 → empate.
 
 ---
 

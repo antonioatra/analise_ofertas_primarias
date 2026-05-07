@@ -5,12 +5,14 @@ v0: serve do mock_data; conectores reais entram em v1.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from backend.core.comparator import comparar_ofertas
 from backend.core.mock_data import (
     gerar_cenario_macro,
     gerar_curva_di,
@@ -21,14 +23,23 @@ from backend.core.mock_data import (
 )
 from backend.core.models import (
     CenarioMacro,
+    ComparacaoOfertas,
     Distribuidor,
     Lastro,
+    Noticia,
     Oferta,
+    OfertaCVM,
     PontoCurvaDI,
+    PrecoSecundario,
     TipoOferta,
+    TituloTesouro,
     XAIDriver,
 )
+from backend.ingestion.connectors.cvm import fetch_ofertas_cvm
+from backend.ingestion.connectors.secundario import fetch_secundario
+from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
+from backend.ingestion.news.collector import fetch_noticias, fontes_disponiveis
 
 # ============================================================
 # App
@@ -231,6 +242,162 @@ def get_primario_secundario(oferta_id: str):
         taxa_secundario=oferta.taxa_secundario,
         premio_bps=bps,
         interpretacao=interpretacao,
+    )
+
+
+# ============================================================
+# Mercado Secundário (ANBIMA público — Diferencial 2 com dados reais)
+# ============================================================
+
+class SecundarioResponse(BaseModel):
+    precos: list[PrecoSecundario]
+    total: int
+    data_referencia: date | None
+    fonte: Literal["anbima_publico", "vazio"]
+
+
+@app.get("/api/v1/market/secundario", response_model=SecundarioResponse)
+def get_secundario(
+    emissor: str | None = Query(default=None),
+    com_taxa_indicativa: bool = Query(default=True),
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    """Cotações do secundário ANBIMA (debêntures, letras, CRA com taxa indicativa).
+
+    Fonte pública (sem auth) — Diferencial 2 (Primário ↔ Secundário) com dados reais.
+    Cache de 24h por data; busca retroativa até 7 dias se o dia atual não foi publicado.
+    """
+    precos, data_ref = fetch_secundario(
+        emissor_contains=emissor,
+        com_taxa_indicativa=com_taxa_indicativa,
+        limit=limit,
+    )
+    return SecundarioResponse(
+        precos=precos,
+        total=len(precos),
+        data_referencia=data_ref,
+        fonte="anbima_publico" if precos else "vazio",
+    )
+
+
+# ============================================================
+# CVM — Ofertas Primárias Reais (Resolução 160)
+# ============================================================
+
+class OfertasCVMResponse(BaseModel):
+    ofertas: list[OfertaCVM]
+    total: int
+    fonte: Literal["cvm_real", "vazio"]
+
+
+@app.get("/api/v1/market/cvm/ofertas", response_model=OfertasCVMResponse)
+def get_ofertas_cvm(
+    apenas_em_distribuicao: bool = Query(default=True),
+    apenas_primaria: bool = Query(default=True),
+    apenas_escopo: bool = Query(default=True),
+    distribuidor_lider: str | None = Query(default=None, description="Substring no Nome_Lider (ex: BTG, XP, Itaú)"),
+    limit: int = Query(default=50, ge=1, le=500),
+):
+    """Ofertas primárias **reais** registradas na CVM sob Resolução 160.
+
+    Cobre: Debêntures, CRI, CRA, Cotas de FIDC, Notas Comerciais, Letras Financeiras.
+    Dados oficiais e atualizados diariamente. Cache 24h em disco.
+
+    NÃO inclui taxa/indexador (vêm do prospecto, não da CVM). Cruzamento
+    com pricing ANBIMA entra em v1.
+    """
+    ofertas = fetch_ofertas_cvm(
+        apenas_em_distribuicao=apenas_em_distribuicao,
+        apenas_primaria=apenas_primaria,
+        apenas_escopo=apenas_escopo,
+        distribuidor_lider=distribuidor_lider,
+        limit=limit,
+    )
+    return OfertasCVMResponse(
+        ofertas=ofertas,
+        total=len(ofertas),
+        fonte="cvm_real" if ofertas else "vazio",
+    )
+
+
+# ============================================================
+# Notícias RSS (Diferencial 5, fonte real — sem RAG ainda)
+# ============================================================
+
+class NoticiasResponse(BaseModel):
+    noticias: list[Noticia]
+    total: int
+    fontes: list[str]
+
+
+@app.get("/api/v1/news", response_model=NoticiasResponse)
+def get_noticias(
+    emissor: str | None = Query(default=None, description="Filtra notícias que mencionam este emissor (substring case-insensitive)"),
+    apenas_com_match: bool = Query(default=False, description="Apenas notícias com pelo menos um emissor tracked"),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    """Notícias agregadas dos feeds RSS (G1 Economia, InfoMoney, Brazil Journal).
+
+    Diferencial 5 — versão sem RAG. Em v1, indexação em pgvector
+    + busca semântica entra aqui.
+    """
+    noticias = fetch_noticias(emissor=emissor, apenas_com_match=apenas_com_match, limit=limit)
+    return NoticiasResponse(noticias=noticias, total=len(noticias), fontes=fontes_disponiveis())
+
+
+# ============================================================
+# Tesouro Direto (fonte real)
+# ============================================================
+
+class TesouroResponse(BaseModel):
+    titulos: list[TituloTesouro]
+    total: int
+    fonte: Literal["tesouro_real", "vazio"]
+
+
+@app.get("/api/v1/macro/tesouro", response_model=TesouroResponse)
+def get_tesouro(apenas_em_oferta: bool = Query(default=True)):
+    """Lista de títulos do Tesouro Direto com taxas e PUs reais.
+
+    Fonte: Tesouro Transparente (open data, sem auth). Cache 24h em disco.
+    Em caso de falha de rede, devolve lista vazia (chamador trata).
+    """
+    titulos = fetch_titulos_tesouro(apenas_em_oferta=apenas_em_oferta)
+    return TesouroResponse(
+        titulos=titulos,
+        total=len(titulos),
+        fonte="tesouro_real" if titulos else "vazio",
+    )
+
+
+# ============================================================
+# Comparador head-to-head (Diferencial 7)
+# ============================================================
+
+@app.get("/api/v1/compare", response_model=ComparacaoOfertas)
+def get_compare(
+    id_a: str = Query(..., description="ID da oferta A"),
+    id_b: str = Query(..., description="ID da oferta B"),
+):
+    """Compara duas ofertas primárias por 8 critérios ponderados.
+
+    Retorna vencedor por critério (TEA, rating, lastro, prêmio, urgência,
+    score, ticket mínimo, incentivo fiscal), score 0–100 para cada lado,
+    síntese natural e recomendações por perfil (conservador / arrojado).
+
+    Diferencial 7: explicabilidade do "porque A é melhor que B" em vez de
+    apenas listar as duas lado a lado.
+    """
+    if id_a == id_b:
+        raise HTTPException(status_code=400, detail="IDs A e B precisam ser diferentes.")
+    a = _achar_oferta(id_a)
+    b = _achar_oferta(id_b)
+
+    cenario = gerar_cenario_macro()
+    return comparar_ofertas(
+        a, b,
+        cdi_anual=cenario.termometro.selic_atual * 0.998,  # CDI ≈ SELIC - 0.02pp
+        ipca_anual=cenario.termometro.ipca_12m,
     )
 
 
