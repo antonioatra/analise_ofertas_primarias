@@ -265,7 +265,7 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | **D1 (10/05) ✅** | Decisões fechadas + alinhamento sem-mock-silencioso + modo demo opt-in + reversão B3→BRAPI (decisão final) + doc v4 |
 | D2-D3 | `backend/ml/llm_client.py` (wrapper Ollama) + integrar no copiloto, síntese executiva do relatório e sentiment qualitativo |
 | D4 | Estender `backend/ingestion/macro/bcb.py` (Focus IPCA via Olinda API; 4427/4428 acumulado 12m) + testes |
-| D5-D6 | **PDF analítico P0**: estrutura nova `/relatorio` + CSS print + síntese Ollama + botão exportar |
+| D5-D6 ✅ | **PDF analítico P0**: estrutura nova `/relatorio` (resumo executivo no topo + curva DI no macro + síntese interpretativa) + CSS print + síntese Ollama (resumo + interpretativa em 1 chamada) + botão exportar |
 | D7 | Frontend da política sem-mock: componente `ErroFonte` (banner 503) + `SeloDemo` ("DEMO MODE — dados sintéticos") + ajustar `src/lib/api.ts` para propagar erro em vez de devolver `null`. Backend (DEMO_MODE + 503) já foi feito no D1. |
 | D8 | CVM IPE no news collector + dedupe Levenshtein |
 | D9-D10 | Calendário macro real (COPOM, IPCA, Tesouro) |

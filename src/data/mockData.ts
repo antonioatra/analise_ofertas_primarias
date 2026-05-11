@@ -691,11 +691,20 @@ export interface FonteUtilizada {
   data_coleta: string;
 }
 
+export interface PontoCurvaDI {
+  contrato: string;
+  hoje: number;
+  '30d_atras': number;
+  '90d_atras': number;
+}
+
 export interface RelatorioAnalitico {
   id: string;
   gerado_em: string;
   filtros: FiltrosRelatorio;
+  resumo_executivo: string;
   termometro: CenarioMacro['termometro'];
+  curva_di: PontoCurvaDI[];
   eventos_proximos: EventoMacro[];
   top_ofertas_rf: Oferta[];
   top_ofertas_rv: OfertaRV[];

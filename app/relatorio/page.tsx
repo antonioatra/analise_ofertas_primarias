@@ -206,6 +206,23 @@ export default function RelatorioPage() {
             </div>
           </header>
 
+          {/* Resumo Executivo (TL;DR — abre o relatório) */}
+          {relatorio.resumo_executivo && (
+            <section
+              data-print-card
+              className="print-card"
+              style={{
+                ...cardStyle,
+                borderLeft: '3px solid var(--primary-light)',
+              }}
+            >
+              <h2>Resumo Executivo</h2>
+              <p style={{ marginTop: '8px', fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }}>
+                {relatorio.resumo_executivo}
+              </p>
+            </section>
+          )}
+
           {/* §1 Panorama Macro */}
           <section data-print-card className="print-card" style={cardStyle}>
             <h2>§1. Panorama Macro</h2>
@@ -218,6 +235,39 @@ export default function RelatorioPage() {
             <p style={{ marginTop: '12px', fontStyle: 'italic', color: 'var(--text-secondary)' }}>
               {relatorio.termometro.resumo_ia}
             </p>
+
+            {relatorio.curva_di && relatorio.curva_di.length > 0 && (
+              <>
+                <h3 style={{ marginTop: '16px' }}>Curva DI futuro</h3>
+                <table style={{ marginTop: '8px' }}>
+                  <thead>
+                    <tr>
+                      <th>Contrato</th>
+                      <th>Hoje</th>
+                      <th>30d atrás</th>
+                      <th>90d atrás</th>
+                      <th>Δ 90d</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {relatorio.curva_di.map((p) => {
+                      const delta = p.hoje - p['90d_atras'];
+                      return (
+                        <tr key={p.contrato}>
+                          <td style={{ fontFamily: "'Space Grotesk'" }}>{p.contrato}</td>
+                          <td style={{ fontFamily: "'Space Grotesk'" }}>{p.hoje.toFixed(2)}%</td>
+                          <td style={{ fontFamily: "'Space Grotesk'", color: 'var(--text-muted)' }}>{p['30d_atras'].toFixed(2)}%</td>
+                          <td style={{ fontFamily: "'Space Grotesk'", color: 'var(--text-muted)' }}>{p['90d_atras'].toFixed(2)}%</td>
+                          <td style={{ fontFamily: "'Space Grotesk'", color: delta >= 0 ? 'var(--danger)' : 'var(--success)' }}>
+                            {delta >= 0 ? '+' : ''}{delta.toFixed(2)} pp
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </>
+            )}
 
             {relatorio.eventos_proximos.length > 0 && (
               <>
@@ -357,9 +407,9 @@ export default function RelatorioPage() {
             </section>
           )}
 
-          {/* §6 Síntese Executiva */}
+          {/* §6 Síntese Interpretativa */}
           <section data-print-card className="print-card" style={cardStyle}>
-            <h2>§6. Síntese Executiva</h2>
+            <h2>§6. Síntese Interpretativa</h2>
             <div style={{ marginTop: '8px', whiteSpace: 'pre-line', fontSize: '14px', lineHeight: 1.6 }}>
               {relatorio.sintese_executiva}
             </div>

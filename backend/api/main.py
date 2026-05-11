@@ -694,6 +694,7 @@ def get_relatorio(
         return gerar_relatorio(
             filtros=filtros,
             termometro=cenario.termometro,
+            curva_di=gerar_curva_di(),
             eventos_proximos=cenario.eventos_proximos,
             todas_ofertas_rf=_ofertas() if incluir_rf else [],
             todas_ofertas_rv=ofertas_rv,

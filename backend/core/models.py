@@ -334,8 +334,12 @@ class RelatorioAnalitico(BaseModel):
     gerado_em: datetime
     filtros: FiltrosRelatorio
 
+    # Resumo executivo (TL;DR curto, abre o relatório)
+    resumo_executivo: str
+
     # §1 Panorama Macro
     termometro: Termometro
+    curva_di: list[PontoCurvaDI]
     eventos_proximos: list[EventoMacro]
 
     # §2 Top ofertas filtradas

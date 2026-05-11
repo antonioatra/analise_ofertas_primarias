@@ -23,6 +23,7 @@ from .models import (
     Noticia,
     Oferta,
     OfertaRV,
+    PontoCurvaDI,
     RelatorioAnalitico,
     Termometro,
 )
@@ -86,22 +87,33 @@ def _fontes_padrao() -> list[FonteUtilizada]:
 # Síntese executiva — LLM com fallback determinístico
 # ============================================================
 
-PROMPT_SINTESE = """Você é um analista do BTG Pactual gerando a síntese executiva de \
-um relatório analítico de ofertas primárias (renda fixa + renda variável).
+# Único prompt para evitar 2 cold-calls no Ollama: pede resumo TL;DR + síntese
+# longa separados por marcadores, parseados depois.
+PROMPT_SINTESE = """Você é um analista do BTG Pactual produzindo dois blocos de texto \
+para um relatório analítico de ofertas primárias (renda fixa + renda variável).
 
-Escreva em português brasileiro, 3 parágrafos, técnico mas acessível. Use os dados \
-abaixo como fonte da verdade. Cite emissores, taxas e tickers concretos. Não invente \
-números — se um campo estiver vazio, omita.
+Escreva em português brasileiro, técnico mas acessível. Use os dados abaixo como fonte \
+da verdade — cite emissores, taxas e tickers concretos. Não invente números: se um \
+campo estiver vazio, omita.
 
-Estrutura sugerida:
+Devolva EXATAMENTE no formato:
+
+[RESUMO]
+2 a 3 frases curtas resumindo o cenário e a recomendação macro (sem listar todas as \
+ofertas). Linguagem direta de "quick take".
+[/RESUMO]
+
+[SINTESE]
+3 parágrafos:
 §1 Panorama macro (SELIC, IPCA, projeções, eventos próximos)
 §2 Destaques de ofertas (3-5 ofertas RF + 1-2 RV mais relevantes)
 §3 Riscos e oportunidades observados (anomalias + contexto de notícias)
+[/SINTESE]
 
 # Dados
 {contexto}
 
-# Síntese executiva:"""
+# Saída:"""
 
 
 def _construir_contexto(
@@ -157,6 +169,31 @@ def _construir_contexto(
             linhas.append(f"- [{n.fonte}] {n.titulo} · emissores: {emissores}")
 
     return "\n".join(linhas)
+
+
+def _resumo_deterministico(
+    termometro: Termometro,
+    top_rf: list[Oferta],
+    top_rv: list[OfertaRV],
+) -> str:
+    """Fallback curto (2-3 frases) para abrir o relatório quando o LLM falha."""
+    direcao = "compressão" if termometro.selic_projecao_12m < termometro.selic_atual else "manutenção"
+    quentes_rf = sum(1 for o in top_rf if o.veredito == "Quente")
+    rv_destaque = top_rv[0].emissor if top_rv else None
+    partes = [
+        f"Cenário macro com SELIC em {termometro.selic_atual}% e expectativa de "
+        f"{direcao} ({termometro.selic_projecao_12m}% em 12m); IPCA em "
+        f"{termometro.ipca_12m}% no acumulado."
+    ]
+    if quentes_rf:
+        partes.append(
+            f"Destaque para {quentes_rf} oferta(s) de RF com veredito Quente no recorte filtrado."
+        )
+    elif top_rf:
+        partes.append("Sem ofertas Quentes no recorte; revisar filtros antes de alocar.")
+    if rv_destaque:
+        partes.append(f"Em RV, {rv_destaque} concentra a leitura primária do ciclo.")
+    return " ".join(partes)
 
 
 def _sintese_deterministica(
@@ -216,14 +253,31 @@ def _sintese_deterministica(
     return f"{p1}\n\n{p2}\n\n{p3}"
 
 
-def _sintese_llm(contexto: str) -> str:
-    """Gera síntese via Ollama; propaga `OllamaUnavailable` em falha.
+def _sintese_llm(contexto: str) -> tuple[str, str]:
+    """Gera resumo + síntese via Ollama em uma única chamada.
 
-    Caller decide o que fazer com o erro (503 em normal,
-    fallback determinístico em demo).
+    Devolve `(resumo, sintese)`. Propaga `OllamaUnavailable` em falha;
+    caller decide o que fazer (503 em normal, fallback determinístico em demo).
+
+    Se o LLM responder fora do formato esperado, cai para um split
+    heurístico (primeiro parágrafo = resumo) para não derrubar a página.
     """
+    import re
+
     from backend.ml.llm_client import generate as llm_generate
-    return llm_generate(PROMPT_SINTESE.format(contexto=contexto))
+    bruto = llm_generate(PROMPT_SINTESE.format(contexto=contexto))
+
+    m_resumo = re.search(r"\[RESUMO\](.*?)\[/RESUMO\]", bruto, re.DOTALL | re.IGNORECASE)
+    m_sintese = re.search(r"\[SINTESE\](.*?)\[/SINTESE\]", bruto, re.DOTALL | re.IGNORECASE)
+    if m_resumo and m_sintese:
+        return m_resumo.group(1).strip(), m_sintese.group(1).strip()
+
+    # Fallback heurístico: o modelo ignorou os marcadores. Usa o primeiro
+    # parágrafo como resumo e o restante como síntese.
+    paragrafos = [p.strip() for p in bruto.split("\n\n") if p.strip()]
+    if len(paragrafos) >= 2:
+        return paragrafos[0], "\n\n".join(paragrafos[1:])
+    return bruto.strip(), bruto.strip()
 
 
 # ============================================================
@@ -234,6 +288,7 @@ def gerar_relatorio(
     *,
     filtros: FiltrosRelatorio,
     termometro: Termometro,
+    curva_di: list[PontoCurvaDI],
     eventos_proximos,
     todas_ofertas_rf: list[Oferta],
     todas_ofertas_rv: list[OfertaRV],
@@ -271,12 +326,13 @@ def gerar_relatorio(
     contexto = _construir_contexto(termometro, top_rf, top_rv, anomalias, noticias)
     fonte_sintese: Literal["ollama", "deterministico"]
     try:
-        sintese = _sintese_llm(contexto)
+        resumo, sintese = _sintese_llm(contexto)
         fonte_sintese = "ollama"
     except OllamaUnavailable as exc:
         if not demo_mode:
             raise
         logger.warning("Síntese LLM falhou em modo demo (%s); fallback determinístico", exc)
+        resumo = _resumo_deterministico(termometro, top_rf, top_rv)
         sintese = _sintese_deterministica(termometro, top_rf, top_rv, anomalias, noticias)
         fonte_sintese = "deterministico"
 
@@ -284,7 +340,9 @@ def gerar_relatorio(
         id=f"REL-{uuid.uuid4().hex[:8].upper()}",
         gerado_em=datetime.now(timezone.utc),
         filtros=filtros,
+        resumo_executivo=resumo,
         termometro=termometro,
+        curva_di=curva_di,
         eventos_proximos=eventos_proximos,
         top_ofertas_rf=top_rf,
         top_ofertas_rv=top_rv,
