@@ -4,9 +4,10 @@ Cobre o entregável do TAPI: "relatórios analíticos com suporte quantitativo
 e interpretativo". 5 blocos: panorama macro, top ofertas (RF + RV),
 anomalias, contexto de notícias, síntese LLM.
 
-A síntese tenta usar Ollama via `agents.graph._ollama_llm()`; se Ollama
-estiver offline, cai em fallback determinístico que ainda entrega
-parágrafos coerentes baseados nos dados.
+Síntese executiva usa o wrapper `backend.ml.llm_client`. Em modo normal
+a falha do Ollama propaga `OllamaUnavailable` (caller retorna 503). Em
+modo demo (`demo_mode=True`) cai no fallback determinístico
+explicitamente sinalizado com `sintese_fonte="deterministico"`.
 """
 from __future__ import annotations
 
@@ -215,20 +216,14 @@ def _sintese_deterministica(
     return f"{p1}\n\n{p2}\n\n{p3}"
 
 
-def _sintese_llm(contexto: str) -> tuple[str, Literal["ollama", "deterministico"]]:
-    """Tenta gerar via Ollama; se falhar, devolve None para fallback."""
-    try:
-        from backend.agents.graph import _ollama_llm
-        llm = _ollama_llm()
-        if llm is None:
-            return "", "deterministico"
-        prompt = PROMPT_SINTESE.format(contexto=contexto)
-        response = llm.invoke(prompt)
-        text = response.content if hasattr(response, "content") else str(response)
-        return text.strip(), "ollama"
-    except Exception as exc:
-        logger.warning("Síntese LLM falhou (%s); fallback determinístico", exc)
-        return "", "deterministico"
+def _sintese_llm(contexto: str) -> str:
+    """Gera síntese via Ollama; propaga `OllamaUnavailable` em falha.
+
+    Caller decide o que fazer com o erro (503 em normal,
+    fallback determinístico em demo).
+    """
+    from backend.ml.llm_client import generate as llm_generate
+    return llm_generate(PROMPT_SINTESE.format(contexto=contexto))
 
 
 # ============================================================
@@ -244,8 +239,18 @@ def gerar_relatorio(
     todas_ofertas_rv: list[OfertaRV],
     anomalias: list[Anomalia],
     noticias: list[Noticia],
+    demo_mode: bool = False,
 ) -> RelatorioAnalitico:
-    """Monta o relatório analítico aplicando filtros e gerando síntese."""
+    """Monta o relatório analítico aplicando filtros e gerando síntese.
+
+    Em modo normal (`demo_mode=False`): se Ollama falhar a chamada
+    propaga `OllamaUnavailable` e o endpoint deve retornar 503.
+
+    Em modo demo (`demo_mode=True`): falha do Ollama cai no fallback
+    determinístico e marca `sintese_fonte="deterministico"`.
+    """
+    from backend.ml.llm_client import OllamaUnavailable
+
     rf_filtradas = list(todas_ofertas_rf) if filtros.incluir_rf else []
     if filtros.tipo_oferta:
         rf_filtradas = [o for o in rf_filtradas if o.tipo in filtros.tipo_oferta]
@@ -264,8 +269,14 @@ def gerar_relatorio(
     top_rv = top_rv[:5]
 
     contexto = _construir_contexto(termometro, top_rf, top_rv, anomalias, noticias)
-    sintese, fonte_sintese = _sintese_llm(contexto)
-    if not sintese:
+    fonte_sintese: Literal["ollama", "deterministico"]
+    try:
+        sintese = _sintese_llm(contexto)
+        fonte_sintese = "ollama"
+    except OllamaUnavailable as exc:
+        if not demo_mode:
+            raise
+        logger.warning("Síntese LLM falhou em modo demo (%s); fallback determinístico", exc)
         sintese = _sintese_deterministica(termometro, top_rf, top_rv, anomalias, noticias)
         fonte_sintese = "deterministico"
 

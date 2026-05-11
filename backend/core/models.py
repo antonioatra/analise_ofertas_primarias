@@ -107,6 +107,7 @@ class Noticia(BaseModel):
     url: str
     resumo: str         # snippet/description (truncado em 500 chars)
     emissores_match: list[str] = Field(default_factory=list)  # emissores citados
+    sentiment: float | None = None  # qualitativo [-1.0, +1.0] via Ollama; None = não pontuado
 
 
 class PrecoSecundario(BaseModel):

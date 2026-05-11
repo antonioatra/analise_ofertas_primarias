@@ -3,13 +3,14 @@
 Padrão de construção:
     User msg → router (classifica intent) → tool específica → synthesizer (LLM) → resposta
 
-LLM via ChatOllama. Se Ollama não estiver disponível, o synthesizer cai num
-fallback determinístico que retorna apenas a saída das tools — não derruba a API.
+LLM via wrapper único `backend.ml.llm_client`. Em modo normal, falha
+do Ollama propaga `OllamaUnavailable` para o caller traduzir em 503
+(política sem-mock-silencioso, v4 10/05). O caller decide se cai em
+template de demo.
 """
 from __future__ import annotations
 
 import logging
-import os
 from functools import lru_cache
 
 import re
@@ -20,6 +21,7 @@ from langgraph.graph import END, StateGraph
 from backend.agents.state import AgentState, Intent
 from backend.agents.tools.compare_tool import compare_tool
 from backend.agents.tools.screener_tool import screener_args_from_query, screener_tool
+from backend.ml.llm_client import OllamaUnavailable, generate as llm_generate
 
 logger = logging.getLogger(__name__)
 
@@ -111,19 +113,6 @@ def macro_node(state: AgentState) -> dict:
     return {"tool_results": {"macro": resumo}}
 
 
-@lru_cache(maxsize=1)
-def _ollama_llm():
-    """Carrega ChatOllama uma vez por processo. None se importação falhar."""
-    try:
-        from langchain_ollama import ChatOllama
-        host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-        model = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
-        return ChatOllama(model=model, base_url=host, temperature=0.1)
-    except ImportError as exc:
-        logger.warning("langchain-ollama indisponível: %s", exc)
-        return None
-
-
 SYSTEM_PROMPT = """Você é um analista do BTG Pactual especializado em ofertas primárias \
 de renda fixa (debêntures, CRIs, CRAs, CDBs, LCIs, LCAs, LFs).
 
@@ -136,43 +125,34 @@ Sempre que possível, encerre com 'Fontes:' citando as ferramentas usadas."""
 
 
 def synthesizer_node(state: AgentState) -> dict:
-    """Junta tool results + pergunta original numa resposta natural via LLM."""
+    """Junta tool results + pergunta original numa resposta natural via LLM.
+
+    Sem tool_results (intent='general'): devolve orientação determinística
+    (não precisa do LLM — não é caso de falha).
+
+    Com tool_results: tenta gerar pelo Ollama. Se o LLM falhar, propaga
+    `OllamaUnavailable` para o caller (`processar_pergunta`) tratar.
+    Política v4: sem-mock-silencioso em modo normal.
+    """
     user_msg = state["messages"][-1].content if state.get("messages") else ""
     tool_results = state.get("tool_results") or {}
-    tool_text = "\n\n".join(f"[{nome}]\n{conteudo}" for nome, conteudo in tool_results.items())
 
-    llm = _ollama_llm()
-    if llm is None or not tool_results:
-        # Fallback: devolve as próprias saídas das tools (ou aviso para 'general')
-        if not tool_results:
-            answer = (
-                "Não classifiquei a pergunta numa categoria com ferramenta disponível "
-                "(screener / macro). Reformule citando ofertas, instituições, ou eventos "
-                "macro que eu posso consultar."
-            )
-        else:
-            answer = (
-                f"[LLM Ollama indisponível — degraded mode]\n\n{tool_text}\n\n"
-                f"Fontes: {', '.join(tool_results.keys())}"
-            )
+    if not tool_results:
+        answer = (
+            "Não classifiquei a pergunta numa categoria com ferramenta disponível "
+            "(screener / macro / compare). Reformule citando ofertas, instituições, "
+            "ou eventos macro que eu posso consultar."
+        )
         return {"final_answer": answer, "messages": [AIMessage(content=answer)]}
 
-    try:
-        prompt = (
-            f"{SYSTEM_PROMPT}\n\n"
-            f"# Pergunta do usuário\n{user_msg}\n\n"
-            f"# Saída das ferramentas\n{tool_text}\n\n"
-            f"# Resposta:"
-        )
-        response = llm.invoke(prompt)
-        answer = response.content if hasattr(response, "content") else str(response)
-    except Exception as exc:
-        logger.warning("LLM synthesizer falhou (%s); usando fallback", exc)
-        answer = (
-            f"[LLM falhou ({exc.__class__.__name__}) — degraded mode]\n\n{tool_text}\n\n"
-            f"Fontes: {', '.join(tool_results.keys())}"
-        )
-
+    tool_text = "\n\n".join(f"[{nome}]\n{conteudo}" for nome, conteudo in tool_results.items())
+    prompt = (
+        f"{SYSTEM_PROMPT}\n\n"
+        f"# Pergunta do usuário\n{user_msg}\n\n"
+        f"# Saída das ferramentas\n{tool_text}\n\n"
+        f"# Resposta:"
+    )
+    answer = llm_generate(prompt)
     return {"final_answer": answer, "messages": [AIMessage(content=answer)]}
 
 
@@ -218,6 +198,8 @@ def processar_pergunta(pergunta: str, contexto: str | None = None) -> str:
     """Função pública chamada pela API.
 
     Recebe pergunta em linguagem natural; devolve resposta final do agente.
+    Propaga `OllamaUnavailable` se o synthesizer não conseguir gerar
+    resposta (caller traduz para 503 em modo normal).
     """
     graph = build_graph()
     initial: AgentState = {
@@ -228,3 +210,43 @@ def processar_pergunta(pergunta: str, contexto: str | None = None) -> str:
     }
     final_state = graph.invoke(initial)
     return final_state.get("final_answer") or "[agente sem resposta]"
+
+
+def gerar_template_demo(pergunta: str) -> str:
+    """Resposta determinística para modo demo quando o LLM está offline.
+
+    Roda router + tool sem chamar o synthesizer. Devolve as saídas das
+    ferramentas com aviso de que não passou pelo LLM. Só deve ser usada
+    quando `processar_pergunta` levantou `OllamaUnavailable` E o caller
+    está em modo demo (header `X-Demo-Mode: 1` ou env `DEMO_MODE=1`).
+    """
+    state: AgentState = {
+        "messages": [HumanMessage(content=pergunta)],
+        "intent": None,
+        "tool_results": {},
+        "final_answer": None,
+    }
+    state.update(router_node(state))  # type: ignore[arg-type]
+    intent = state.get("intent") or "general"
+    if intent == "screener":
+        state.update(screener_node(state))  # type: ignore[arg-type]
+    elif intent == "macro":
+        state.update(macro_node(state))  # type: ignore[arg-type]
+    elif intent == "compare":
+        state.update(compare_node(state))  # type: ignore[arg-type]
+
+    tool_results = state.get("tool_results") or {}
+    if not tool_results:
+        return (
+            "[DEMO — LLM offline] Reformule citando ofertas, instituições ou "
+            "eventos macro consultáveis (screener / macro / compare)."
+        )
+    tool_text = "\n\n".join(f"[{nome}]\n{conteudo}" for nome, conteudo in tool_results.items())
+    return (
+        f"[DEMO — LLM offline, síntese omitida]\n\n{tool_text}\n\n"
+        f"Fontes: {', '.join(tool_results.keys())}"
+    )
+
+
+# Reexport para callers (api/main.py) que precisam tratar 503 vs demo
+__all__ = ["processar_pergunta", "gerar_template_demo", "OllamaUnavailable"]

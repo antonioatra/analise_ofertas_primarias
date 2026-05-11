@@ -237,23 +237,78 @@ class XAIResponse(BaseModel):
     sintetica_llm: str
     drivers: list[XAIDriver]
     historico_12m: list[dict]
+    fonte_sintese: Literal["ollama", "mock_demo"]
+
+
+PROMPT_SINTESE_RAIOX = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
+oferta primária de renda fixa para um relatório de raio-X.
+
+Escreva 2-3 frases em português brasileiro, técnico mas acessível, sobre por que esta \
+oferta merece atenção. Use APENAS os dados abaixo. Não invente números.
+
+# Oferta
+Emissor: {emissor}
+Indexador: {indexador}
+Taxa: {taxa:.2f}{unidade}
+Prazo: {prazo}
+Rating: {rating}
+Veredito do screener: {veredito}
+Prêmio sobre secundário: {premio_bps} bps
+
+# Síntese (2-3 frases):"""
 
 
 @app.get("/api/v1/offer/{oferta_id}/xai", response_model=XAIResponse)
-def get_xai(oferta_id: str):
+def get_xai(oferta_id: str, request: Request):
     """Decomposição waterfall + síntese textual + histórico 12m.
 
-    **Stub determinístico até D4** (`backend/ml/llm_client.py`): hoje
-    `gerar_sintetica_llm` retorna template hardcoded e `gerar_xai_drivers`
-    deriva dos números do mock curado. Em D4 a síntese textual passa a vir
-    do Ollama (números continuam vindo de math local sobre dados reais).
+    Síntese textual vem do Ollama (wrapper `backend.ml.llm_client`).
+    Drivers e histórico vêm de math local sobre dados reais — nunca do LLM
+    (política v4 10/05: LLM só interpreta, nunca produz valores).
+
+    Modo normal: 503 se Ollama indisponível.
+    Modo demo: cai para `gerar_sintetica_llm()` (template determinístico)
+    com `fonte_sintese="mock_demo"`.
     """
+    from backend.ml.llm_client import OllamaUnavailable, generate as llm_generate
+
     oferta = _achar_oferta(oferta_id)
+    demo = is_demo_mode(request)
+
+    prompt = PROMPT_SINTESE_RAIOX.format(
+        emissor=oferta.emissor,
+        indexador=oferta.indexador,
+        taxa=oferta.taxa,
+        unidade=oferta.unidade,
+        prazo=oferta.prazo_label,
+        rating=oferta.rating,
+        veredito=oferta.veredito,
+        premio_bps=oferta.premio_bps if oferta.premio_bps is not None else "n/a",
+    )
+
+    fonte: Literal["ollama", "mock_demo"]
+    try:
+        sintetica = llm_generate(prompt)
+        fonte = "ollama"
+    except OllamaUnavailable as exc:
+        if not demo:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "erro": "Ollama indisponível — síntese do raio-X requer LLM",
+                    "fonte_indisponivel": "ollama",
+                    "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+                },
+            ) from exc
+        sintetica = gerar_sintetica_llm(oferta.emissor, oferta.taxa, oferta.veredito)
+        fonte = fonte_mock_demo()  # type: ignore[assignment]
+
     return XAIResponse(
         oferta_id=oferta.id,
-        sintetica_llm=gerar_sintetica_llm(oferta.emissor, oferta.taxa, oferta.veredito),
+        sintetica_llm=sintetica,
         drivers=gerar_xai_drivers(oferta.taxa),
         historico_12m=gerar_historico_oferta_stub(oferta.taxa, meses=12),
+        fonte_sintese=fonte,
     )
 
 
@@ -401,14 +456,22 @@ class NoticiasResponse(BaseModel):
 def get_noticias(
     emissor: str | None = Query(default=None, description="Filtra notícias que mencionam este emissor (substring case-insensitive)"),
     apenas_com_match: bool = Query(default=False, description="Apenas notícias com pelo menos um emissor tracked"),
+    com_sentiment: bool = Query(default=False, description="Enriquece cada notícia com score qualitativo de sentiment [-1,+1] via Ollama (best-effort: itens com falha ficam com sentiment=None)"),
     limit: int = Query(default=20, ge=1, le=100),
 ):
     """Notícias agregadas dos feeds RSS (G1 Economia, InfoMoney, Brazil Journal).
 
     Diferencial 5 — versão sem RAG. Em v1, indexação em pgvector
     + busca semântica entra aqui.
+
+    `com_sentiment=true` aciona scoring qualitativo via Ollama
+    (cache LRU por URL). Off por default porque cold-call de N
+    notícias pode levar dezenas de segundos.
     """
     noticias = fetch_noticias(emissor=emissor, apenas_com_match=apenas_com_match, limit=limit)
+    if com_sentiment and noticias:
+        from backend.ml.sentiment import enriquecer_noticias
+        noticias = enriquecer_noticias(noticias)
     return NoticiasResponse(noticias=noticias, total=len(noticias), fontes=fontes_disponiveis())
 
 
@@ -625,15 +688,28 @@ def get_relatorio(
     # Notícias: best-effort (contexto, não bloqueia)
     noticias = fetch_noticias(apenas_com_match=False, limit=10)
 
-    return gerar_relatorio(
-        filtros=filtros,
-        termometro=cenario.termometro,
-        eventos_proximos=cenario.eventos_proximos,
-        todas_ofertas_rf=_ofertas() if incluir_rf else [],
-        todas_ofertas_rv=ofertas_rv,
-        anomalias=cenario.anomalias,
-        noticias=noticias,
-    )
+    from backend.ml.llm_client import OllamaUnavailable
+
+    try:
+        return gerar_relatorio(
+            filtros=filtros,
+            termometro=cenario.termometro,
+            eventos_proximos=cenario.eventos_proximos,
+            todas_ofertas_rf=_ofertas() if incluir_rf else [],
+            todas_ofertas_rv=ofertas_rv,
+            anomalias=cenario.anomalias,
+            noticias=noticias,
+            demo_mode=demo,
+        )
+    except OllamaUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "Ollama indisponível — síntese executiva requer LLM",
+                "fonte_indisponivel": "ollama",
+                "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+            },
+        ) from exc
 
 
 # ============================================================
@@ -650,15 +726,31 @@ class ChatResponse(BaseModel):
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    """Co-piloto via LangGraph: router → (screener|macro) → synthesizer.
+def chat(payload: ChatRequest, request: Request):
+    """Co-piloto via LangGraph: router → (screener|macro|compare) → synthesizer.
 
-    Synthesizer usa Ollama local (qwen2.5-coder por padrão) com fallback
-    determinístico se o Ollama estiver offline.
+    Synthesizer usa Ollama via `backend.ml.llm_client`.
+
+    Modo normal: 503 se Ollama indisponível (política sem-mock).
+    Modo demo: devolve template determinístico marcado.
     """
-    from backend.agents.graph import processar_pergunta
+    from backend.agents.graph import gerar_template_demo, processar_pergunta
+    from backend.ml.llm_client import OllamaUnavailable
 
-    resposta = processar_pergunta(request.message, request.context)
+    demo = is_demo_mode(request)
+    try:
+        resposta = processar_pergunta(payload.message, payload.context)
+    except OllamaUnavailable as exc:
+        if not demo:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "erro": "Ollama indisponível — copiloto requer LLM",
+                    "fonte_indisponivel": "ollama",
+                    "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+                },
+            ) from exc
+        resposta = gerar_template_demo(payload.message)
     return ChatResponse(response=resposta)
 
 
