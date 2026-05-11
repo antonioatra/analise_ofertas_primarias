@@ -1,7 +1,9 @@
 # Tarefas até 28/05/2026
 
-> **v3 — 10/05/2026** (tarde): refinado após mensagem do usuário sobre
-> separação estrita LLM/dados. Substitui v2 de 10/05 manhã.
+> **v4 — 10/05/2026** (fim de tarde): decisão final sobre fontes de dados.
+> B3 oficial fica como evolução futura (custo de integração vs prazo TAPI).
+> BRAPI volta como fonte de **benchmark/cotação** apenas (não regulatório).
+> Substitui v3.
 >
 > Convenção: ✅ feito · 🟡 existe mas precisa refazer · 🔴 falta criar · ❌ cortado do escopo.
 
@@ -10,9 +12,10 @@
 ## Sumário do reescopo final
 
 - **Foco 100% TAPI: ofertas primárias.** RF privada (debêntures, CRI, CRA, FIDC, NC, LF) + RV primária (IPO, Follow-on, BDR) + emissões primárias de FII.
-- **Ativos listados saem do escopo.** Não há vitrine/screener amplo de ações ou FIIs listados. Dados de listado entram apenas como **benchmark/contexto** (cotação atual de empresa em follow-on, IFIX/Ibov no termômetro, comparação com secundário).
-- **Trio principal de fontes:** CVM (R160 + IPE) + ANBIMA + B3 (boletim D-1 oficial).
-- **BRAPI removido** ✅ (D1, 10/05). Substituído por conector B3 D-1.
+- **Ativos listados saem do escopo.** Não há vitrine/screener amplo de ações ou FIIs listados. Dados de listado entram apenas como **benchmark/contexto** (cotação atual de empresa em follow-on, Ibov no termômetro, comparação com secundário).
+- **Fontes regulatórias (institucionais):** CVM (R160 + IPE) + ANBIMA + Banco Central. Estes são os dados oficiais que sustentam ofertas, taxas, curvas e macro.
+- **BRAPI = benchmark/cotação apenas** (papel restrito): cotação de ações em follow-on, Ibovespa no termômetro, enriquecimento visual. NUNCA usado para dado regulatório (prospectos, taxas oficiais de oferta, documentos primários).
+- **B3 integração oficial: fora desta versão.** Custo (API institucional restrita, parser de PDF do boletim, formato fixed-width COTAHIST) incompatível com o prazo TAPI. Documentado como evolução futura.
 - **Coordenador líder + sindicato** vira coluna/bloco de destaque em RF e RV.
 - **PDF analítico promovido a P0** (era P1). Export via `window.print()` + CSS print, página `/relatorio`.
 
@@ -31,7 +34,7 @@
 - Volumes, market caps, P/L, DY, P/VP
 - Qualquer métrica quantitativa que afete decisão de investimento
 
-Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais (CVM, BACEN, ANBIMA, B3). O LLM recebe os números prontos e produz a interpretação textual sobre eles.
+Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais (CVM, BACEN, ANBIMA, BRAPI como benchmark). O LLM recebe os números prontos e produz a interpretação textual sobre eles.
 
 ### Política de fontes / mocks
 
@@ -49,8 +52,8 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 | ~~Listas curadas de FIIs para o screener~~ | ❌ N/A — vitrine de FIIs cortada |
 | ~~CVM ITR/DFP integração~~ | ❌ N/A — sem screener de listados, P/L/ROE só se vier curado no prospecto |
 | Sentiment analyzer | ✅ Ollama `qwen2.5-coder:7b` (já configurado em `backend/.env`) |
-| BRAPI vs B3 | ✅ B3 D-1 oficial; BRAPI removido em 10/05 |
-| Política de fallback | ✅ Sem mock silencioso — falha exibida |
+| BRAPI vs B3 oficial | ✅ BRAPI mantido como benchmark; B3 oficial fora desta versão (custo vs prazo TAPI). Reversão do D1 manhã feita em 10/05 tarde. |
+| Política de fallback | ✅ Sem mock silencioso — falha exibida; modo demo opt-in via `DEMO_MODE` |
 | Pipeline pesado de prospecto (PDF→LLM) | ❌ Cortado — curadoria manual atende o prazo |
 | Nota de resposta ao `_docs/parecer_assessor_senior.md` | ✅ Adicionar nota datada (10/05) ao final do parecer com o que foi incorporado |
 | Critérios das variantes do comparator (IPO×IPO, EmissãoFII×EmissãoFII) | 🟡 **REVISAR** — os critérios da v1 (DY 12m, P/L vs setor) eram para listado e não se aplicam a oferta primária. Definir critérios em D12 antes de codar. |
@@ -60,33 +63,28 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 ## 1. Backend — Ingestão (Camada 1)
 
 ### Conectores existentes — manter
-- ✅ `backend/ingestion/connectors/cvm.py` — Sistema de Ofertas (CVM 160) RF + RV.
+- ✅ `backend/ingestion/connectors/cvm.py` — Sistema de Ofertas (CVM 160) RF + RV. **Fonte regulatória primária.**
 - ✅ `backend/ingestion/connectors/secundario.py` — ANBIMA debêntures secundário (benchmark, não oferta).
 - ✅ `backend/ingestion/connectors/tesouro.py` — Tesouro Transparente (benchmark de curva, não oferta).
-- ✅ `backend/ingestion/macro/bcb.py` — SGS BACEN.
+- ✅ `backend/ingestion/macro/bcb.py` — SGS BACEN. **Fonte macro primária.**
+- ✅ `backend/ingestion/macro/brapi.py` — BRAPI (Ibov + cotações de ações). **Benchmark/cotação apenas** — tier free 250 req/dia + cache TTL 5min. Restaurado em 10/05 após reversão do D1 manhã.
 - ✅ `backend/ingestion/news/collector.py` — RSS.
 
 ### A refazer
 - 🟡 `backend/ingestion/macro/bcb.py` — corrigir série Focus IPCA (4188 → Olinda API) e usar 4427/4428 para acumulado 12m (recomendação do parecer sênior).
 
-### Removido
-- ✅ `backend/ingestion/macro/brapi.py` deletado em 10/05 (D1).
-- ✅ `BRAPI_TOKEN` removido de `.env.local.example`, `scripts/dev.mjs`, `backend/api/main.py`.
-
-### A criar (P0)
-- 🟡 `backend/ingestion/connectors/b3.py` — boletim D-1 oficial.
-  - **Esqueleto criado em D1** (10/05): assinaturas + stubs.
-  - **D2-D3**: implementação real de `fetch_cotacao_d1`, `fetch_proventos`, `fetch_volume_medio`, `fetch_ibovespa`, `fetch_cotacoes_acoes` com cache parquet em `backend/data/b3_d1/{date}.parquet`.
-- 🔴 `backend/ingestion/news/ipe.py` — CVM IPE/Fato Relevante como feed prioritário (P1).
+### A criar (P1)
+- 🔴 `backend/ingestion/news/ipe.py` — CVM IPE/Fato Relevante como feed prioritário.
   - Endpoint: `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_2026.csv`.
   - Output unificado com o RSS collector (mesma interface `Noticia`).
-- 🔴 `backend/ingestion/macro/calendar.py` — calendário macro real (P1).
+- 🔴 `backend/ingestion/macro/calendar.py` — calendário macro real.
   - COPOM: `bcb.gov.br/api/conteudo/app/copom/calendariocopom`.
   - IPCA IBGE: `servicodados.ibge.gov.br/api/v3/agregados/...`.
   - Leilões Tesouro: cronograma anual.
 - 🟡 `news/collector.py` — adicionar dedupe por similaridade de título (Levenshtein > 0.85) e score de matching ponderado (não boolean).
 
-### Cortado
+### Cortado / adiado
+- ❌ ~~`backend/ingestion/connectors/b3.py` (boletim D-1 oficial)~~ — esqueleto criado e descartado em 10/05 (decisão final: custo vs prazo TAPI). Documentado como evolução futura.
 - ❌ ~~`backend/ingestion/connectors/cvm_fii.py` (Informe Mensal/Trimestral de FII)~~ — era para vitrine de FIIs listados; sem essa página, não é necessário.
 
 ---
@@ -264,11 +262,11 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 
 | Dia útil | Bloco principal |
 |---|---|
-| **D1 (10/05) ✅** | Decisões fechadas + BRAPI removido + esqueleto B3 + doc atualizado |
-| D2-D3 | Conector B3 D-1 implementação real + cache parquet + testes |
-| D4 | `backend/ml/llm_client.py` (wrapper Ollama) + integrar no copiloto e síntese textual do relatório (não nos números) |
+| **D1 (10/05) ✅** | Decisões fechadas + alinhamento sem-mock-silencioso + modo demo opt-in + reversão B3→BRAPI (decisão final) + doc v4 |
+| D2-D3 | `backend/ml/llm_client.py` (wrapper Ollama) + integrar no copiloto, síntese executiva do relatório e sentiment qualitativo |
+| D4 | Estender `backend/ingestion/macro/bcb.py` (Focus IPCA via Olinda API; 4427/4428 acumulado 12m) + testes |
 | D5-D6 | **PDF analítico P0**: estrutura nova `/relatorio` + CSS print + síntese Ollama + botão exportar |
-| D7 | Modo demo opt-in (`X-Demo-Mode` header) + 503 default + componente `ErroFonte` + selo "DEMO MODE" + remover fallback silencioso de `/insights` e `/api/v1/market/rv` |
+| D7 | Frontend da política sem-mock: componente `ErroFonte` (banner 503) + `SeloDemo` ("DEMO MODE — dados sintéticos") + ajustar `src/lib/api.ts` para propagar erro em vez de devolver `null`. Backend (DEMO_MODE + 503) já foi feito no D1. |
 | D8 | CVM IPE no news collector + dedupe Levenshtein |
 | D9-D10 | Calendário macro real (COPOM, IPCA, Tesouro) |
 | D11 | `sentiment_analyzer.py` (Ollama) + integração no XAI da Oferta |
@@ -287,9 +285,38 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 
 ## Itens para v1 (pós-entrega)
 
+- **Integração oficial B3 D-1 full-stack** — boletim oficial, COTAHIST histórico, proventos. Cortado da v0 por custo vs prazo TAPI.
 - Pipeline contínuo de extração de prospecto PDF → termos econômicos via LLM (era P3, **cortado** do escopo de entrega — fica para v1).
 - Integração CVM ITR/DFP automatizada (atualmente fora do escopo).
 - Composição completa da carteira de FII (depende de OCR/parser de informe).
 - Sentiment analyzer com modelo treinado (não só Ollama genérico).
 - Suporte a BDRs e ETFs com camada de "ativo subjacente".
 - **Vitrine de listados** (`/fiis`, screener amplo de ações) — se o escopo do produto for expandido pós-TAPI.
+
+---
+
+## 11. Justificativa Arquitetural
+
+Decisões de stack tomadas conscientemente:
+
+- **Next.js + FastAPI** em vez de Streamlit puro — escolhido para:
+  - maior flexibilidade analítica (componentes interativos sob medida)
+  - melhor experiência interativa (filtros, navegação, modais)
+  - separação clara frontend/backend (cada camada testável isoladamente)
+- **Python como núcleo analítico e de IA** — pandas, scikit-learn, SHAP, langchain.
+- **LangChain/LangGraph na orquestração** do copiloto — workflow declarativo com nós router → tools → synthesizer.
+- **Ollama local** (`qwen2.5-coder:7b`) — privacidade, custo zero, sem dependência de API externa para LLM.
+
+---
+
+## 12. Limitações Declaradas
+
+O projeto reconhece e documenta explicitamente:
+
+- **Dependência de APIs públicas** (CVM, BACEN, ANBIMA pública, BRAPI free tier). Falhas externas afetam o sistema.
+- **Cobertura parcial de RV** — apenas ofertas primárias formalmente em distribuição na CVM R160. Sem cobertura de book-building privado.
+- **Ausência de dados institucionais privados** — sem feeds proprietários da Bloomberg, Refinitiv, etc.
+- **Limitação de profundidade histórica** — notícias e cotações têm janela limitada pelo cache e pela política dos feeds.
+- **Simplificações de modelagem** — comparator é multi-critério ponderado simples; XAI explicativo, não preditivo SHAP completo.
+- **Ausência de integração oficial full-stack da B3** — usa BRAPI como proxy; integração institucional fica para v1.
+- **BRAPI tier free: 250 req/dia** — sustentável apenas com cache TTL (5min). Em modo demo intensivo, pode atingir o limite.
