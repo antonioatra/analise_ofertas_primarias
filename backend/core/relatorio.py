@@ -67,9 +67,9 @@ def _fontes_padrao() -> list[FonteUtilizada]:
             data_coleta=coleta,
         ),
         FonteUtilizada(
-            nome="B3 — Boletim D-1",
-            url="https://arquivos.b3.com.br/",
-            descricao="Cotações oficiais de fechamento (ações, FIIs, BDRs) e proventos.",
+            nome="BRAPI",
+            url="https://brapi.dev/",
+            descricao="Cotações de Ibovespa e ações brasileiras (B3). Benchmark, não regulatório.",
             data_coleta=coleta,
         ),
         FonteUtilizada(

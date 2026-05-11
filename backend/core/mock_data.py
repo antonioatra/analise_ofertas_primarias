@@ -404,7 +404,7 @@ def gerar_xai_drivers(taxa_final: float, base_curva: float = 11.20) -> list[XAID
 
 
 # ============================================================
-# Renda Variável — fallback quando CVM/B3 offline
+# Renda Variável — fallback quando CVM/BRAPI offline
 # ============================================================
 
 def gerar_ofertas_rv_mock() -> list[OfertaRV]:

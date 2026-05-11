@@ -61,7 +61,7 @@ ESCOPO_VALOR_MOBILIARIO_RV = {
     "Certificados de Depósito de Ações",
 }
 
-# Mapa CNPJ → ticker B3 para enriquecer ofertas RV com cotação D-1 oficial.
+# Mapa CNPJ → ticker B3 para enriquecer ofertas RV via BRAPI.
 # Cobre ~30 dos maiores emissores brasileiros que têm distribuição secundária ativa.
 CNPJ_PARA_TICKER: dict[str, str] = {
     "33.000.167/0001-01": "PETR4",  # Petrobras
@@ -349,7 +349,7 @@ def fetch_ofertas_rv_cvm(
     """Busca ofertas RV (IPO, Follow-on, BDR) do mesmo dataset CVM Resolução 160.
 
     Reutiliza o cache do dataset principal. Para cada oferta com emissor
-    conhecido, mapeia ticker via `CNPJ_PARA_TICKER` (cotação B3 D-1 é feita
+    conhecido, mapeia ticker via `CNPJ_PARA_TICKER` (cotação BRAPI é feita
     pelo endpoint, não aqui).
     """
     try:

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 # Carrega .env.local do root do projeto antes de importar módulos que usam env
-# (OLLAMA_HOST, etc.). Idempotente — não sobrescreve env já setado.
+# (BRAPI_TOKEN, OLLAMA_HOST, etc.). Idempotente — não sobrescreve env já setado.
 try:
     from dotenv import load_dotenv
     _root = Path(__file__).resolve().parent.parent.parent
@@ -55,15 +55,12 @@ from backend.core.models import (
     TituloTesouro,
     XAIDriver,
 )
-from backend.ingestion.connectors.b3 import (
-    fetch_cotacoes_acoes,
-    fetch_ibovespa,
-    to_termometro_overrides as ibov_overrides,
-)
 from backend.ingestion.connectors.cvm import fetch_ofertas_cvm, fetch_ofertas_rv_cvm
 from backend.ingestion.connectors.secundario import fetch_secundario
 from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
+from backend.ingestion.macro.brapi import fetch_cotacoes_acoes, fetch_ibovespa
+from backend.ingestion.macro.brapi import to_termometro_overrides as ibov_overrides
 from backend.ingestion.news.collector import fetch_noticias, fontes_disponiveis
 
 # ============================================================
@@ -137,7 +134,7 @@ def get_insights(request: Request):
 
     Hidrata o termômetro com fontes reais:
     - BCB SGS: SELIC, IPCA 12m, dólar PTAX, projeções Focus
-    - B3 D-1 (boletim oficial): Ibovespa (close + delta) — stub até D2-D3
+    - BRAPI: Ibovespa (close + delta) — benchmark de mercado
 
     Modo normal (DEMO_MODE=0): se BCB falhar, retorna 503.
     Modo demo (DEMO_MODE=1 ou X-Demo-Mode: 1): cai para `gerar_cenario_macro`
@@ -450,11 +447,11 @@ class OfertasRVResponse(BaseModel):
     fonte: Literal["cvm_real", "mock_demo"]
 
 
-def _enriquecer_com_cotacoes(ofertas: list[OfertaRV]) -> list[OfertaRV]:
-    """Para ofertas com ticker conhecido, busca cotação atual via B3 D-1.
+def _enriquecer_com_brapi(ofertas: list[OfertaRV]) -> list[OfertaRV]:
+    """Para ofertas com ticker conhecido, busca cotação atual via BRAPI.
 
-    Em 10/05 (D1) o conector B3 ainda é stub e devolve dict vazio — as
-    ofertas seguem sem enriquecimento até a implementação real (D2-D3).
+    BRAPI é fonte de **benchmark/cotação** apenas — não regulatório.
+    Tier free 250 req/dia + cache TTL 5min protege o limite.
     """
     tickers = [o.ticker for o in ofertas if o.ticker]
     if not tickers:
@@ -493,7 +490,7 @@ def get_ofertas_rv(
     """Ofertas primárias de Renda Variável (IPO, Follow-on, BDR).
 
     Fonte estrutural: CVM Resolução 160 (mesmo dataset de RF).
-    Cotação atual: B3 D-1 (boletim oficial).
+    Cotação atual: BRAPI (benchmark de mercado, não regulatório).
 
     Modo normal: 503 se CVM indisponível.
     Modo demo: cai para `gerar_ofertas_rv_mock()` com `fonte="mock_demo"`.
@@ -521,7 +518,7 @@ def get_ofertas_rv(
     if tipo:
         ofertas = [o for o in ofertas if o.tipo_oferta == tipo]
 
-    ofertas = _enriquecer_com_cotacoes(ofertas)
+    ofertas = _enriquecer_com_brapi(ofertas)
     return OfertasRVResponse(ofertas=ofertas[:limit], total=len(ofertas), fonte=fonte)
 
 
@@ -623,7 +620,7 @@ def get_relatorio(
                     },
                 )
             ofertas_rv = gerar_ofertas_rv_mock()
-        ofertas_rv = _enriquecer_com_cotacoes(ofertas_rv)
+        ofertas_rv = _enriquecer_com_brapi(ofertas_rv)
 
     # Notícias: best-effort (contexto, não bloqueia)
     noticias = fetch_noticias(apenas_com_match=False, limit=10)

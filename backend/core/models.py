@@ -220,7 +220,7 @@ class OfertaRV(BaseModel):
 
     Cobre o escopo do TAPI ("renda fixa e renda variável"). Fonte estrutural:
     CVM Resolução 160 (mesmo dataset das ofertas RF). Cotação para empresas
-    já listadas vem do boletim B3 D-1 (oficial).
+    já listadas vem do BRAPI (benchmark, não regulatório).
     """
     id: str
     emissor: str
@@ -245,7 +245,7 @@ class OfertaRV(BaseModel):
     data_liquidacao: date | None = None
     status: str  # "Em distribuição", "Encerrada", "Em análise", ...
 
-    # Cotação atual (preenchido se ticker está no boletim B3 D-1)
+    # Cotação atual (preenchido se ticker existe no BRAPI)
     cotacao_atual: float | None = None
     delta_24h_pct: float | None = None
     volume_dia: int | None = None

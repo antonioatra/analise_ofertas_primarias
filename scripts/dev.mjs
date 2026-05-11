@@ -250,6 +250,11 @@ async function main() {
   }
   console.log(`${C.dim}Backend:  http://localhost:8000   (Swagger: /docs)${C.reset}`);
   console.log(`${C.dim}Frontend: http://localhost:3000${C.reset}`);
+  if (envLocal.BRAPI_TOKEN) {
+    console.log(`${C.dim}BRAPI:    token detectado em .env.local${C.reset}`);
+  } else {
+    console.log(`${C.warn}BRAPI:    sem token — cotações reais limitadas (registre em https://brapi.dev)${C.reset}`);
+  }
   console.log(`${C.dim}Ctrl+C para parar todos.${C.reset}`);
   console.log(`${C.dim}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C.reset}`);
 }

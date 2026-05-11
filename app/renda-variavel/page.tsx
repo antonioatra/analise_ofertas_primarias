@@ -84,7 +84,7 @@ export default function RendaVariavelPage() {
         </span>
       </div>
       <p style={{ marginBottom: '24px' }}>
-        IPOs, Follow-ons e listagens BDR — fonte estrutural CVM Resolução 160; cotação B3 D-1
+        IPOs, Follow-ons e listagens BDR — fonte estrutural CVM Resolução 160; cotação BRAPI
       </p>
 
       {/* KPIs */}
@@ -227,7 +227,7 @@ export default function RendaVariavelPage() {
       </div>
 
       <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '12px', textAlign: 'right' }}>
-        Fontes: CVM Resolução 160 (estrutura) · B3 D-1 (cotação) · Disclaimer regulatório no relatório.
+        Fontes: CVM Resolução 160 (estrutura) · BRAPI (cotação) · Disclaimer regulatório no relatório.
       </p>
     </div>
   );
