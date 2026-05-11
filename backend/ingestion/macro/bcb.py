@@ -1,15 +1,22 @@
-"""Conector BCB SGS — Sistema Gerador de Séries Temporais do Banco Central.
+"""Conector BCB — SGS (séries) + Olinda (expectativas Focus).
 
-Fonte real e estável para SELIC, IPCA e CDI. Sem auth.
+Fonte real e estável para SELIC, IPCA e CDI. Sem auth em ambos.
 
-API doc: https://www3.bcb.gov.br/sgspub/
-Endpoint: https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados
+- SGS — https://www3.bcb.gov.br/sgspub/ — séries temporais consolidadas.
+- Olinda Expectativas — https://olinda.bcb.gov.br/olinda/servico/Expectativas/
+  versao/v1 — endpoint oficial das expectativas Focus, OData/JSON.
+
+D4 (parecer sênior 06/05): Focus IPCA migrou da SGS 4188 (heurística
+`>= 2.0` que suprimia valores legítimos em ciclo de queda) para o
+Olinda `ExpectativasMercadoTop5Anuais`. IPCA 12m acumulado passou a usar
+a série SGS 4427 (consolidada pelo próprio BCB) com fallback de composição
+sobre a 433.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from typing import Any
 
@@ -19,14 +26,18 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 logger = logging.getLogger(__name__)
 
 BCB_API_BASE = "https://api.bcb.gov.br/dados/serie"
+OLINDA_EXPECTATIVAS_BASE = (
+    "https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata"
+)
 
 # Códigos SGS
 SERIE_SELIC_ANUALIZADA = 1178   # SELIC anualizada base 252 (% a.a.) — diário
 SERIE_IPCA_MENSAL = 433         # IPCA variação mensal (%) — mensal
+SERIE_IPCA_ACUM_12M = 4427      # IPCA variação % acumulada 12 meses — mensal (D4)
 SERIE_CDI_DIARIO = 12           # Taxa CDI (% a.d.) — diário
 SERIE_USD_PTAX_VENDA = 1        # USD/BRL PTAX venda (R$) — diário
 SERIE_FOCUS_SELIC_12M = 4189    # Expectativa Focus SELIC fim 12m (% a.a.)
-SERIE_FOCUS_IPCA_12M = 4188     # Expectativa Focus IPCA acumulado 12m (%)
+# Focus IPCA agora via Olinda (ExpectativasMercadoTop5Anuais); 4188 desuso.
 
 
 class BCBConnectorError(RuntimeError):
@@ -104,10 +115,22 @@ def _cdi_anualizado() -> float:
 
 
 def _ipca_acumulado_12m() -> float:
-    """IPCA acumulado 12 meses via composição multiplicativa.
+    """IPCA variação % acumulada em 12 meses.
 
-    Fórmula: ∏(1 + ipca_mes_i/100) - 1, sobre os 12 meses mais recentes.
+    Primeiro tenta a série SGS 4427 (BCB já consolida a janela 12m no
+    seu lado). Se falhar/voltar vazia, compõe manualmente sobre 12
+    observações da série 433: ∏(1 + ipca_mes_i/100) - 1.
     """
+    try:
+        pontos = _fetch_serie(SERIE_IPCA_ACUM_12M, ultimos_n=1)
+        if pontos:
+            return float(pontos[-1]["valor"])
+    except (httpx.HTTPError, httpx.TimeoutException, BCBConnectorError, KeyError, ValueError) as exc:
+        logger.info(
+            "IPCA 12m via SGS %d falhou (%s); compondo manualmente sobre 433",
+            SERIE_IPCA_ACUM_12M, exc,
+        )
+
     pontos = _fetch_serie(SERIE_IPCA_MENSAL, ultimos_n=12)
     if len(pontos) < 12:
         raise BCBConnectorError(f"IPCA: esperava 12 meses, recebi {len(pontos)}")
@@ -137,24 +160,36 @@ def _focus_selic_12m() -> float | None:
         return None
 
 
-def _focus_ipca_12m() -> float | None:
-    """Expectativa Focus IPCA acumulado 12m.
+def _focus_ipca_anual(ano: int | None = None) -> float | None:
+    """Expectativa Focus IPCA fim-de-ano (Mediana Top 5) via Olinda.
 
-    NOTA: a série 4188 do SGS pode retornar projeção mensal específica
-    (não 12m acumulado) dependendo do contexto da última divulgação.
-    Para evitar exibir valor com semântica confusa na UI, retornamos None
-    quando o valor parece ser projeção mensal (< 2%). Valores >= 2%
-    são consistentes com IPCA acumulado 12m.
+    Endpoint OData `ExpectativasMercadoTop5Anuais`. Filtra Indicador=IPCA
+    e DataReferencia=ano corrente, pega a observação mais recente.
+    Devolve `Mediana` (best-effort: None em falha de rede/parse).
+
+    Substitui a série SGS 4188 (D4 / parecer sênior 06/05): a 4188 misturava
+    projeção mensal e 12m e exigia heurística `>= 2.0` que suprimia valores
+    legítimos em ciclo de queda do IPCA.
     """
+    ano = ano if ano is not None else date.today().year
+    url = f"{OLINDA_EXPECTATIVAS_BASE}/ExpectativasMercadoTop5Anuais"
+    params = {
+        "$filter": f"Indicador eq 'IPCA' and DataReferencia eq '{ano}'",
+        "$orderby": "Data desc",
+        "$top": "1",
+        "$format": "json",
+    }
     try:
-        pontos = _fetch_serie(SERIE_FOCUS_IPCA_12M, ultimos_n=1)
-        if not pontos:
+        resp = httpx.get(url, params=params, timeout=5.0)
+        resp.raise_for_status()
+        items = resp.json().get("value") or []
+        if not items:
+            logger.info("Olinda Focus IPCA %s: sem observações", ano)
             return None
-        valor = float(pontos[-1]["valor"])
-        # Heurística: IPCA 12m sempre > 2% no Brasil moderno; abaixo é mensal
-        return valor if valor >= 2.0 else None
-    except (httpx.HTTPError, BCBConnectorError, KeyError, ValueError) as exc:
-        logger.warning("Focus IPCA 12m: falhou (%s)", exc)
+        mediana = items[0].get("Mediana")
+        return float(mediana) if mediana is not None else None
+    except (httpx.HTTPError, httpx.TimeoutException, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Olinda Focus IPCA: falhou (%s)", exc)
         return None
 
 
@@ -182,7 +217,7 @@ def fetch_macro_snapshot(_cache_bust: int = 0) -> MacroSnapshotBCB | None:
         # Os 3 abaixo são best-effort — falham silenciosamente
         dolar = _dolar_ptax()
         selic_proj = _focus_selic_12m()
-        ipca_proj = _focus_ipca_12m()
+        ipca_proj = _focus_ipca_anual()
         snap = MacroSnapshotBCB(
             selic_atual=selic,
             ipca_12m=ipca,
