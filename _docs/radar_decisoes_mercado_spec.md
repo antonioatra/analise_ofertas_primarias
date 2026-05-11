@@ -5,16 +5,45 @@
 > **Princípio Central**: "Agente que analisa, não dashboard que mostra"
 > **Stack**: Next.js 16 (App Router) + React 19 + TypeScript + Recharts + CSS Variables (sem Tailwind, sem UI kit)
 > **Viewport primário**: Desktop (1280px+) com responsividade nativa para tablet/mobile
-> **Escopo**: Ofertas primárias de renda fixa privada — Debêntures (incluindo incentivadas Lei 12.431), CRI, CRA, CDB, LCI, LCA, LF
-> **Foco institucional**: BTG vs XP (principal); Itaú, Bradesco, Inter (benchmark)
 
-Os **6 diferenciais** do agente aparecem distribuídos pelas 4 telas:
-1. **Lastro Decoder** (CRI/CRA) — painel no Raio-X
-2. **Primário ↔ Secundário** — comparativo no Raio-X
-3. **Janela de Reserva Inteligente** — badge no Screener + bloco no Raio-X
-4. **Macro-XAI Waterfall** — gráfico principal do Raio-X
-5. **Co-piloto RAG (notícias)** — bloco no Raio-X + citações no Co-piloto
-6. **Macro Calendar Awareness** — bloco no Dashboard + alertas pré-evento
+### Escopo (alinhado ao TAPI: "ofertas primárias de ativos de renda fixa e renda variável")
+
+| Bloco | Cobertura | Peso na demo |
+|---|---|---|
+| **Renda Variável (foco principal)** | IPOs, Follow-ons, Re-IPOs, listagem BDR (CVM Res. 160) + análise de **ações listadas** (B3) | 60% |
+| **Fundos Imobiliários (FII)** | Ofertas primárias de cotas + secundário B3 (DY, P/VP, vacância, segmento, patrimônio) | 25% |
+| **Renda Fixa privada** | Debêntures (incl. incentivadas Lei 12.431), CRI, CRA, CDB, LCI, LCA, LF | 15% (mantida, segregada) |
+
+> **Decisão de produto (08/05/2026):** O parceiro indicou que renda fixa de crédito privado é tecnicamente mais complexa e demanda dados que não estão em fontes públicas (vide `parecer_assessor_senior.md`). Por isso o **foco principal vira renda variável + FIIs**, onde os dados públicos da B3/CVM/ANBIMA cobrem 90% do que o assessor precisa. Renda fixa permanece como módulo segregado (página própria, não misturada com RV).
+
+> **Foco institucional**: BTG vs XP (principal); Itaú, Bradesco, Inter (benchmark).
+
+### Os 7 diferenciais do agente, agora distribuídos por bloco
+
+| # | Diferencial | Aplica em |
+|---|---|---|
+| 1 | **Lastro Decoder** (CRI/CRA) | Renda Fixa |
+| 2 | **Primário ↔ Secundário** | RF (debêntures via ANBIMA) + RV (preço de IPO vs cotação pós-listagem via B3) |
+| 3 | **Janela de Reserva Inteligente** | RF + RV + FII (todas as ofertas primárias têm janela) |
+| 4 | **XAI Waterfall** | RF (decomposição de taxa) + RV (decomposição de score: P/L, DY, ROE, crescimento, sentiment) + FII (DY vs IFIX, P/VP, vacância, segmento, patrimônio) |
+| 5 | **Co-piloto RAG (notícias)** | Todos — citações no Raio-X e no Co-piloto |
+| 6 | **Macro Calendar Awareness** | Todos — alertas pré-COPOM, IPCA, leilão Tesouro |
+| 7 | **Comparador Head-to-Head** | RF×RF (já existe), **ação×ação** (novo), **FII×FII** (novo) |
+
+### Métricas de Explicabilidade (foco RV/FII)
+
+Em todo Raio-X de RV ou FII, estas métricas aparecem como **âncoras de decisão** (sempre rotuladas com fonte e data de referência):
+
+| Métrica | Definição | Aplicável a | Fonte canônica |
+|---|---|---|---|
+| **Tamanho** | Market Cap (ação) ou Patrimônio Líquido (FII) | Ação, FII | B3 (cotação × ações) / CVM Informe Mensal (FII) |
+| **Rentabilidade** | Retorno total (preço + proventos reinvestidos) — janelas 30d, 12m, 24m, desde início | Ação, FII | B3 (preço D-1) + CVM (proventos) |
+| **DY (Dividend Yield)** | Soma dos proventos pagos nos últimos 12m ÷ preço atual da cota/ação | Ação, FII | B3 (proventos) + cotação D-1 |
+| **P/PV** (P/VP em FII) | Preço de mercado ÷ Valor Patrimonial por cota/ação | Ação, FII | B3 (preço) + CVM (PL/Nº cotas) |
+| **Vacância** (FII apenas) | Área vaga ÷ Área total locável (física e financeira) | FII | CVM Informe Mensal (FII) |
+| **Coordenador Líder + Sindicato** | Lead coordinator + demais coordenadores da oferta primária | RF + RV + FII | CVM Res. 160 (campo `Coordenadores`) |
+
+Estas métricas aparecem **literalmente** nas barras do Waterfall XAI — não são decorativas. Cada uma tem tooltip explicando o cálculo e link "ver fonte" (datapoint + URL + data de coleta).
 
 ---
 
@@ -163,11 +192,45 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 - Texto: `body-main` com `--on-surface`
 - Ícone de IA animado (pulse sutil)
 
-### Seção 1.3 — Trend Highlights (Categorias de Ofertas Primárias)
+### Seção 1.3 — Trend Highlights (Categorias de Ativos)
 
-3–4 cards mostrando tendências por categoria de ativo primário:
+Cards de tendência cobrindo os 3 blocos do produto. Layout: 3 cards de RV/FII em destaque + 3 de RF abaixo (segregados visualmente por divider).
 
-#### Card 1: Debêntures Incentivadas
+#### RV — Card A: IPOs em Distribuição
+```
+┌─────────────────────┐
+│ IPO / FOLLOW-ON     │
+│ (em distribuição)   │
+│                     │
+│ [Sparkline ↗]       │
+│ 7 ofertas    +3 7d  │
+└─────────────────────┘
+```
+
+#### RV — Card B: FIIs (IFIX vs DY médio)
+```
+┌─────────────────────┐
+│ FIIs (IFIX)         │
+│                     │
+│ [Sparkline ↗]       │
+│ DY méd 9.4%  -12bps │
+└─────────────────────┘
+```
+
+#### RV — Card C: Coordenadores Mais Ativos
+```
+┌─────────────────────┐
+│ COORD. LÍDER (30d)  │
+│                     │
+│ 1. BTG Pactual (12) │
+│ 2. XP Inv. (8)      │
+│ 3. Itaú BBA (5)     │
+└─────────────────────┘
+```
+
+> Divider horizontal segrega RV/FII (acima) de RF (abaixo).
+
+#### RF — Card 1: Debêntures Incentivadas
 ```
 ┌─────────────────────┐
 │ DEBÊNTURES INCENT.  │
@@ -178,7 +241,7 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 └─────────────────────┘
 ```
 
-#### Card 2: CRI / CRA
+#### RF — Card 2: CRI / CRA
 ```
 ┌─────────────────────┐
 │ CRI / CRA           │
@@ -188,7 +251,7 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 └─────────────────────┘
 ```
 
-#### Card 3: CDB Pós-Fixado
+#### RF — Card 3: CDB Pós-Fixado
 ```
 ┌─────────────────────┐
 │ CDB PÓS-FIXADO      │
@@ -198,7 +261,7 @@ Uma barra fixa no rodapé com ícones de alto contraste e **sem labels de texto*
 └─────────────────────┘
 ```
 
-#### Card 4: LCI / LCA
+#### RF — Card 4: LCI / LCA
 ```
 ┌─────────────────────┐
 │ LCI / LCA           │
@@ -649,6 +712,91 @@ Gráfico de linha temporal da taxa do produto ao longo dos últimos 12 meses.
 
 ---
 
+## 📄 TELA 5: Renda Variável (`/renda-variavel`)
+
+**Propósito**: vitrine de **ofertas primárias de ações** (IPO, Follow-on, Re-IPO, BDR) em distribuição/análise + análise de **ações já listadas** com as métricas-âncora (P/L, DY, ROE, P/VP, Market Cap).
+
+### Seção 5.1 — Header
+- Título "Renda Variável"
+- Subtítulo: "IPOs, Follow-ons, BDRs · Estrutura: CVM Res. 160 · Cotação: B3 boletim D-1"
+- Pill de fonte (CVM REAL / MOCK)
+
+### Seção 5.2 — KPIs (3 cards)
+- **Ofertas Listadas** (qtd filtrada)
+- **Em Distribuição** (subset com `status='Em distribuição'`)
+- **Volume Ofertado** (R$ somado)
+
+### Seção 5.3 — Filtros (3 colunas)
+- **Tipo**: IPO, Follow-on, Re-IPO, Listagem BDR
+- **Status**: Em análise (Bookbuilding), Em distribuição, Encerrada
+- **Busca por emissor / ticker**
+
+### Seção 5.4 — Tabela de Ofertas
+Colunas: Emissor (+ setor) · Ticker · Tipo · Faixa de Preço (+ definido em bookbuilding) · Cotação Atual (com Δ24h, da B3) · Volume D-1 · **Coordenador Líder** · Status.
+
+> **Coordenador líder** ganha coluna própria — campo crítico para o assessor.
+
+### Seção 5.5 — Click na linha
+Navega para `/raio-x/[id]?tipo=acao` com painel especializado em ação (ver `frontend_design.md.resolved`).
+
+---
+
+## 📄 TELA 6: FIIs (`/fiis`)
+
+**Propósito**: módulo dedicado a Fundos de Investimento Imobiliário — universo de DY, P/VP, vacância e segmentação que mesa de RV imobiliária usa.
+
+### Seção 6.1 — Header
+- Título "Fundos Imobiliários"
+- Subtítulo: "Cotações: B3 D-1 · Indicadores fundamentais: CVM Informe Mensal/Trimestral · Índice de referência: IFIX (ANBIMA/B3)"
+
+### Seção 6.2 — KPIs (4 cards)
+- **FIIs Listados** (qtd na lista filtrada)
+- **DY médio (12m)** com Δ vs IFIX
+- **P/VP médio** (alerta visual se > 1.05 ou < 0.85)
+- **Vacância média** (apenas para "Tijolo")
+
+### Seção 6.3 — Filtros (4 colunas)
+- **Segmento**: Lajes Corporativas / Logística / Shoppings / Recebíveis (Papel) / Híbrido / Fundo de Fundos
+- **DY mín. (12m)**: slider
+- **P/VP**: faixa (ex: 0.80 – 1.10)
+- **Busca por ticker / nome**
+
+### Seção 6.4 — Tabela de FIIs
+| Coluna | Descrição |
+|---|---|
+| Ticker | Código de negociação (XPLG11, HGLG11...) |
+| Nome | Razão social do fundo |
+| Segmento | Pill colorida por categoria |
+| **Tamanho (PL)** | Patrimônio líquido em R$ bi/mi |
+| Cotação D-1 | Preço de fechamento + Δ24h |
+| **DY 12m** | % com mini-sparkline + Δ vs IFIX |
+| **P/VP** | Decimal com cor semântica (verde < 1, vermelho > 1.10) |
+| Vacância | % (vazio para "Papel" e "FoF") |
+| Rentabilidade 12m | % com cor semântica vs IFIX |
+
+### Seção 6.5 — Click na linha
+Navega para `/raio-x/[id]?tipo=fii` com Waterfall específico de FII (DY vs IFIX, P/VP, vacância, segmento, patrimônio).
+
+---
+
+## 📄 TELA 7: Comparador Head-to-Head (`/compare`)
+
+**Propósito**: comparação 2-a-2 com 8 critérios ponderados, vencedor por critério, score 0-100 e recomendações por perfil. Ver detalhamento em `frontend_design.md.resolved`.
+
+**Pré-condição**: query `?a=ID&b=ID&tipo=rf|acao|fii`. Sem isso, mostra erro orientativo + botão pro Screener apropriado.
+
+**Variantes do comparador (cada uma com seu peso de critérios):**
+
+| Variante | Critérios e pesos resumidos |
+|---|---|
+| **RF×RF** | TEA 30% · Score 20% · Rating 15% · Lastro 10% · Prêmio Prim/Sec 10% · Janela 5% · Ticket 5% · Incentivo Fiscal 5% |
+| **Ação×Ação** | DY 12m 20% · P/L vs setor 20% · ROE 15% · Crescimento receita 3y 15% · Sentiment notícias 10% · Market Cap (liquidez) 10% · P/VP 5% · Volatilidade 12m 5% |
+| **FII×FII** | DY 12m vs IFIX 30% · P/VP 20% · Vacância (tijolo) 15% · Tamanho PL 15% · Rentabilidade 12m 10% · Segmento (defensivo×cíclico) 5% · Liquidez D-1 5% |
+
+Empates dividem peso 50/50. Score normalizado 0-100. Vencedor geral: diff ≥ 5 pts; senão empate.
+
+---
+
 ## 🧩 Componentes Reutilizáveis
 
 ### 1. Decision Card (Card Orientado à Decisão)
@@ -721,27 +869,44 @@ Mini-gráfico SVG inline:
 
 ## 🔄 Fluxos de Navegação
 
+**Sidebar (páginas planas, sem hierarquia):**
+- `/` Dashboard Macro
+- `/renda-variavel` Renda Variável (foco principal)
+- `/fiis` Fundos Imobiliários
+- `/screener` Screener Renda Fixa (segregado)
+- `/raio-x/[id]` Raio-X (XAI) — adapta ao tipo da oferta (rf/acao/fii)
+- `/compare` Comparador Head-to-Head
+- `/copiloto` Chat Co-Piloto
+- `/relatorio` Relatório analítico exportável
+
 ```mermaid
 graph TD
-    A[Dashboard Macro] --> B[Screener de Mercado]
-    A --> D[Chat Co-Piloto]
-    B --> C[Raio-X da Oferta]
-    C --> D
-    C --> B
-    D --> B
-    D --> C
-    
-    style A fill:#0566d9,color:#fff
-    style B fill:#0566d9,color:#fff
-    style C fill:#0566d9,color:#fff
-    style D fill:#0566d9,color:#fff
+    A[Dashboard Macro] --> RV[/renda-variavel]
+    A --> FII[/fiis]
+    A --> RF[/screener RF]
+    A --> CP[Co-Piloto]
+    RV --> RX[Raio-X]
+    FII --> RX
+    RF --> RX
+    RX --> CMP[Comparador]
+    RV --> CMP
+    FII --> CMP
+    RF --> CMP
+    CMP --> RX
+    RX --> CP
+    CP --> RV
+    CP --> FII
+    CP --> RF
+    A --> REL[Relatório]
+    RX --> REL
 ```
 
 ### Fluxos Principais:
-1. **Discover → Decide**: Dashboard → Screener → Raio-X → Fechar Proposta
-2. **Alert → Investigate**: Dashboard (Anomalia) → Raio-X → Co-Piloto
-3. **Ask → Act**: Co-Piloto (pergunta) → Tabela inline → Screener → Raio-X
-4. **Compare → Decide**: Screener (filtros) → Raio-X (XAI) → Confirmar
+1. **Discover RV → Decide**: Dashboard → Renda Variável → Raio-X (Ação) → Comparar com par → Relatório
+2. **Discover FII → Decide**: Dashboard → FIIs → Raio-X (FII) → Comparar com par → Relatório
+3. **Investigar RF**: Dashboard → Screener RF → Raio-X (RF) → Comparador
+4. **Ask → Act**: Co-Piloto → resposta com tabela inline → click → Raio-X correspondente
+5. **Compare paralelo**: Screener (multi-select) → Comparador → Recomendação por perfil
 
 ---
 
@@ -885,51 +1050,87 @@ graph TD
 
 ---
 
+## 🌐 Fontes de Dados (decisão 08/05/2026)
+
+### Trio principal (núcleo da demo)
+
+| Fonte | Cobertura | Endpoint |
+|---|---|---|
+| **CVM** | Estrutura de toda oferta primária (RF + RV + FII): emissor, coordenador líder + sindicato, datas, valor, flags (incentivada/sustentável). Fato Relevante (IPE) para RAG. Informe Mensal/Trimestral de FII (PL, vacância, DY base). | `dados.cvm.gov.br` |
+| **ANBIMA** | Debêntures incentivadas, secundário RF (TXT diário), índices de FII (IFIX), curvas. | `data.anbima.com.br` (público) |
+| **B3** | Cotações D-1 (boletim diário oficial — ações + FIIs + BDRs), proventos, eventos corporativos. | `arquivos.b3.com.br/api/download/...` |
+
+### Apoio
+
+| Fonte | Uso |
+|---|---|
+| **BCB SGS** (oficial) | Macro: SELIC, IPCA acumulado 12m (séries 4427/4428), CDI. Para Termômetro, curva DI e Macro Calendar. |
+| **Tesouro Transparente** (oficial) | **Não como "oferta"** — só como **benchmark de curva** (NTN-B 2030 ao lado de debênture incentivada IPCA+ 2030 para cálculo de spread de crédito). |
+| **CVM IPE + RSS curado** (G1, InfoMoney, Brazil Journal) | Notícias para RAG do Co-piloto. IPE é fonte primária; RSS é jornalístico. |
+
+### Removidas
+
+- ~~**BRAPI**~~ — comunidade, não-institucional. Substituído por B3 boletim D-1 (oficial).
+- ~~**Yahoo Finance**~~ — endpoint não-suportado, instabilidade em demo. Já marcado para sair pelo `parecer_assessor_senior.md`.
+
+> **Padrão de mesa:** todo número exibido tem botão "ver fonte" mostrando URL primária + data de coleta + data de referência do dado.
+
+---
+
 ## 🏗️ Checklist de Implementação
 
 ### Fase 1 — Fundação
-- [ ] Setup projeto (Next.js / React)
-- [ ] Configurar CSS Design Tokens (variáveis)
-- [ ] Importar fontes: Inter + Space Grotesk (Google Fonts)
-- [ ] Criar Bottom Navigation component
-- [ ] Criar layout base mobile (safe-areas, scroll)
+- [x] Setup projeto (Next.js 16 / React 19)
+- [x] Configurar CSS Design Tokens (variáveis)
+- [x] Importar fontes: Inter + Space Grotesk
+- [x] Sidebar com páginas planas (sem hierarquia RF/RV)
+- [x] Layout base desktop + responsividade tablet/mobile
 
 ### Fase 2 — Componentes Base
-- [ ] `<DecisionCard />` — Card com border-left, sparkline, valor
-- [ ] `<StatusPill />` — Pill de status com variantes de cor
-- [ ] `<Sparkline />` — SVG mini-chart
-- [ ] `<DataTable />` — Tabela com rows alternados e sort
-- [ ] `<AIInsightBlock />` — Bloco de insight com IA
-- [ ] `<WaterfallChart />` — Gráfico de cascata XAI
-- [ ] `<LineChart />` — Gráfico de área/linha temporal
+- [x] `<DecisionCard />` — Card com border-left, sparkline, valor
+- [x] `<StatusPill />` — Pill de status com variantes de cor
+- [x] `<Sparkline />` — SVG mini-chart
+- [x] `<DataTable />` — Tabela com rows alternados e sort
+- [x] `<AIInsightBlock />` — Bloco de insight com IA
+- [x] `<WaterfallChart />` — Gráfico de cascata XAI
+- [x] `<LineChart />` — Gráfico de área/linha temporal
 
-### Fase 3 — Telas
-- [ ] Dashboard Macro (Cockpit)
-  - [ ] Termômetro de Mercado
-  - [ ] Trend Highlights
-  - [ ] Radar de Anomalias
-  - [ ] Curva de Juros DI
-- [ ] Screener de Mercado
-  - [ ] Filtros inteligentes
-  - [ ] Tabela principal
-  - [ ] Card destaque
-  - [ ] Alerta de taxa
-- [ ] Raio-X da Oferta (XAI)
-  - [ ] Header com veredito
-  - [ ] Sintética do LLM
-  - [ ] Waterfall Chart
-  - [ ] Histórico 12m
-  - [ ] CTAs de ação
-- [ ] Chat Co-Piloto AI
-  - [ ] Bolhas de mensagem
-  - [ ] Tabelas/gráficos inline
-  - [ ] Suggestion chips
-  - [ ] Input sticky
+### Fase 3 — Telas RV/FII (foco principal)
+- [ ] `/renda-variavel` (em construção: tabela + filtros prontos; falta integrar B3 D-1)
+  - [x] KPIs (ofertas, em distribuição, volume)
+  - [x] Filtros (tipo, status, busca)
+  - [x] Tabela com coordenador líder
+  - [ ] Integração B3 D-1 (substituir BRAPI)
+- [ ] `/fiis` (a criar)
+  - [ ] KPIs (qtd, DY médio vs IFIX, P/VP médio, vacância)
+  - [ ] Filtros (segmento, DY mín, P/VP, busca)
+  - [ ] Tabela com Tamanho/PL, DY 12m, P/VP, vacância
+- [ ] Raio-X `?tipo=acao` (a criar)
+  - [ ] Header com Market Cap + ticker
+  - [ ] Waterfall: P/L vs setor, DY, ROE, crescimento, sentiment
+  - [ ] Histórico 12m de preço
+  - [ ] Notícias do emissor (RAG)
+- [ ] Raio-X `?tipo=fii` (a criar)
+  - [ ] Header com PL + segmento
+  - [ ] Waterfall: DY vs IFIX, P/VP, vacância, segmento, patrimônio
+  - [ ] Histórico 12m de cota + DY
+  - [ ] Notícias + Fato Relevante (IPE)
 
-### Fase 4 — Polish
+### Fase 4 — Telas RF (mantida segregada)
+- [x] Dashboard Macro (Termômetro, Trends, Anomalias, Curva DI, Macro Calendar)
+- [x] Screener RF (filtros, tabela relativa, urgency badge)
+- [x] Raio-X RF (header, sintética, waterfall, lastro, primário↔secundário, janela, notícias, histórico, veredito)
+
+### Fase 5 — Comparador & Co-piloto
+- [x] Comparador RF×RF (8 critérios, recomendações por perfil)
+- [ ] Comparador Ação×Ação (estender com critérios de RV)
+- [ ] Comparador FII×FII (estender com critérios de FII)
+- [x] Co-piloto com SSE
+- [ ] Co-piloto com tools de RV/FII (equity_analyzer, fii_analyzer)
+
+### Fase 6 — Polish & Compliance
+- [ ] Disclaimer regulatório fixo (CVM Res. 19/20)
+- [ ] Botão "ver fonte" em todo número exibido
 - [ ] Micro-animações (fadeIn, countUp, draw-line)
-- [ ] Loading states / skeletons
-- [ ] Empty states
-- [ ] Error states
-- [ ] Responsividade final
+- [ ] Loading / empty / error states
 - [ ] Acessibilidade (contraste, focus states, aria-labels)

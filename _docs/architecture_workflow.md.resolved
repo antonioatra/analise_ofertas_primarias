@@ -7,7 +7,15 @@
 
 O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em squads e adotamos **módulos coesos por responsabilidade**, todos rodando em dois processos: **FastAPI (backend Python)** + **Next.js (frontend SPA)**. Microservices não fazem sentido no prazo de 24 dias — adicionariam fricção sem ganho real.
 
-**Posicionamento:** Agente inteligente de **análise e contextualização** de ofertas primárias. O LLM e a contextualização macro/notícias são o produto; o frontend é a janela.
+**Posicionamento:** Agente inteligente de **análise e contextualização** de ofertas primárias **de RF e RV** (TAPI literal). O LLM e a contextualização macro/notícias são o produto; o frontend é a janela.
+
+### Decisão de escopo (08/05/2026)
+
+**Foco principal vira Renda Variável + FIIs (60% + 25%); Renda Fixa privada fica em 15%, em página segregada.**
+
+Motivação: o `parecer_assessor_senior.md` mostra que advisory de RF de crédito privado depende de termos econômicos que **não estão em fontes públicas** (taxa, indexador, ticket, lastro vivem no prospecto PDF — extração via LLM tem custo alto e qualidade dependente). RV/FII têm cobertura quase completa via CVM (estrutura) + B3 (cotação D-1) + ANBIMA (índices), sem extração de PDF.
+
+Os 3 blocos vivem em **páginas planas separadas no Sidebar** (sem hierarquia). Backend: domain modules separados (`equity/`, `fii/`, `rf/`) sob `backend/core/`.
 
 ---
 
@@ -16,40 +24,62 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ Camada 5 — Apresentação (Next.js 16 + React 19)                  │
-│   Dashboard │ Screener │ Raio-X (XAI) │ Co-piloto                │
+│   Dashboard │ RendaVariavel │ FIIs │ ScreenerRF │ RaioX │ Compare│
+│             │ Co-piloto │ Relatório                              │
 └────────────────────────┬─────────────────────────────────────────┘
                          │ HTTPS (REST + SSE)
 ┌────────────────────────▼─────────────────────────────────────────┐
 │ Camada 4 — API e Inteligência (FastAPI + LangGraph)              │
-│   Router → (Screener|XAI|News-RAG|Macro|Lastro|Prim-Sec) → Synth │
+│   Router → (Screener-RF|Screener-RV|Screener-FII|XAI-acao|       │
+│             XAI-fii|XAI-rf|News-RAG|Macro|Compare|Relatório)     │
+│             → Synthesizer                                        │
 │   Tools são funções puras tipadas com Pydantic.                  │
 └────────────────────────┬─────────────────────────────────────────┘
                          │ lê estado normalizado
 ┌────────────────────────▼─────────────────────────────────────────┐
 │ Camada 3 — Domínio (backend/core/)                               │
-│   models │ math_engine │ normalizer │ lastro_decoder │ ML/XAI    │
-│   Single Source of Truth: ofertas padronizadas + fatores XAI.    │
+│   models │ math_engine │ normalizer │ comparator │ relatorio     │
+│   rf/    {lastro_decoder, primario_secundario}                   │
+│   equity/{equity_metrics, equity_scorer}     ← P/L, DY, ROE...   │
+│   fii/   {fii_metrics, fii_scorer}           ← DY, P/VP, vac.    │
+│   ml/    {xai_explainer (multi-tipo)}                            │
 └────────────────────────┬─────────────────────────────────────────┘
                          │ persiste no Postgres
 ┌────────────────────────▼─────────────────────────────────────────┐
 │ Camada 2 — Persistência                                          │
-│   PostgreSQL (ofertas, histórico, XAI) + pgvector (notícias)     │
+│   PostgreSQL (ofertas RF, ações, FIIs, histórico, XAI)           │
+│   + pgvector (notícias + IPE Fato Relevante)                     │
 └────────────────────────┬─────────────────────────────────────────┘
                          │ ingere fontes brutas
 ┌────────────────────────▼─────────────────────────────────────────┐
 │ Camada 1 — Ingestão (backend/ingestion/)                         │
-│   CVM │ ANBIMA │ BTG (scrap) │ XP (scrap) │ News │ BCB Macro     │
+│   PRINCIPAIS: CVM (estrutura) │ ANBIMA (RF sec, IFIX) │ B3 (D-1) │
+│   APOIO: BCB SGS (macro) │ Tesouro (curva benchmark)             │
+│          │ News (RSS + CVM IPE)                                  │
+│   REMOVIDOS: BRAPI, Yahoo                                        │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
 ### 2.1 Camada de Ingestão
-- **Conectores de ofertas primárias:**
-  - `cvm.py` — Sistema de Ofertas Públicas (CVM 160) via API `dados.cvm.gov.br`.
-  - `anbima.py` — Debêntures incentivadas (Lei 12.431) e dados de mercado secundário.
-  - `btg.py` / `xp.py` — Scraping resiliente das plataformas (vitrines de ofertas em distribuição).
-- **Macro:** `macro/bcb.py` consome SGS do Banco Central (SELIC, IPCA, curva DI).
-- **Notícias:** `news/collector.py` agrega manchetes + corpos de Valor Econômico, InfoMoney, Brazil Journal por emissor; gera embeddings via Ollama e indexa em **pgvector**.
-- **Cadência:** scripts agendáveis via `cron`/`schtasks`; em dev, comando `python -m ingestion.run`.
+
+**Trio principal (oficial, institucional):**
+
+| Conector | Cobertura | Endpoint base |
+|---|---|---|
+| `connectors/cvm.py` | Estrutura de ofertas (RF + RV + FII): emissor, **coordenador líder + sindicato**, datas, valor, flags. + IPE/Fato Relevante. + Informe Mensal/Trimestral de FII (PL, vacância, base de DY). | `dados.cvm.gov.br` |
+| `connectors/anbima.py` | Debêntures incentivadas, secundário RF (TXT diário), índice IFIX, curvas. | `data.anbima.com.br` (público) |
+| `connectors/b3.py` **(NOVO)** | Boletim diário oficial D-1: cotações de ações, FIIs e BDRs; proventos; eventos corporativos. | `arquivos.b3.com.br/api/download/...` |
+
+**Apoio:**
+- `macro/bcb.py` — SGS do BACEN (SELIC, IPCA acumulado 12m via 4427/4428, CDI). Para Termômetro, curva DI e Macro Calendar.
+- `connectors/tesouro.py` — Tesouro Transparente. **Reposicionado:** não aparece como "oferta", só como **benchmark de curva** (NTN-B 2030 ao lado de debênture incentivada IPCA+ 2030).
+- `news/collector.py` — RSS curado (G1 Economia, InfoMoney, Brazil Journal) + **CVM IPE/Fato Relevante** (fonte canônica para advisory). Embeddings via Ollama, indexados em **pgvector**.
+
+**Removidos:**
+- ~~`macro/brapi.py`~~ — comunidade, não-institucional. Substituído por `b3.py` D-1.
+- ~~`macro/yahoo.py`~~ — endpoint não-suportado, instabilidade em demo.
+
+**Cadência:** scripts agendáveis via `cron`/`schtasks`; em dev, comando `python -m ingestion.run`.
 
 ### 2.2 Camada de Persistência
 - **Postgres** — tabelas relacionais: `ofertas`, `xai_breakdown`, `historico_taxas`, `lastro`, `eventos_macro`.
@@ -57,30 +87,61 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 - Decisão: tudo no mesmo Postgres simplifica deploy e backup. Sem dependência extra (Chroma, etc.).
 
 ### 2.3 Camada de Domínio (`backend/core/`)
-- `models.py` — Schemas Pydantic (`Oferta`, `Lastro`, `MacroSnapshot`, `XAIBreakdown`, `EventoMacro`).
-- `math_engine.py` — Conversões matemáticas determinísticas:
-  - Taxa Efetiva Anual (TEA) a partir de IPCA+/CDI%/Pré.
-  - Dias Úteis ↔ Dias Corridos.
-  - Vértices DI padrão (DI1F, DI1G, etc).
-- `normalizer.py` — Recebe payload bruto de qualquer conector, devolve `Oferta`. Validação de range, deduplicação por hash de campos-chave.
-- `lastro_decoder.py` — Específico para CRI/CRA. Extrai devedor, concentração, setor; calcula `lastro_quality_score`.
-- `mock_data.py` — Espelho Python do `src/data/mockData.ts` para destrancar dev da API antes de ingestão real.
-- `ml/opportunity_scorer.py` — Classifica oferta como **Quente / Morna / Fria** via Isolation Forest + regras de domínio.
-- `ml/xai_explainer.py` — SHAP sobre o scorer para gerar `XAIBreakdown` (barras do waterfall).
+
+**Compartilhado:**
+- `models.py` — Schemas Pydantic (`Oferta`, `OfertaRV`, `FII`, `Acao`, `Lastro`, `MacroSnapshot`, `XAIBreakdown`, `EventoMacro`, `CoordenadorSindicato`).
+- `math_engine.py` — Conversões matemáticas determinísticas: TEA, DU↔DC, vértices DI.
+- `normalizer.py` — Recebe payload bruto de qualquer conector, devolve modelo canônico. Validação + dedup por hash.
+- `comparator.py` — Comparador head-to-head com **3 variantes**: RF×RF (8 critérios), Ação×Ação (8 critérios), FII×FII (7 critérios). Score 0-100 normalizado.
+- `relatorio.py` — Geração de relatório analítico exportável (PDF/print).
+- `mock_data.py` — Espelho Python do `src/data/mockData.ts` para destrancar dev.
+
+**Renda Fixa (`backend/core/rf/`):**
+- `lastro_decoder.py` — CRI/CRA: devedor, concentração, setor, `lastro_quality_score`.
+- `primario_secundario.py` — Compara taxa primária vs secundário ANBIMA, calcula `premio_bps`.
+
+**Renda Variável — Ações (`backend/core/equity/`):**
+- `equity_metrics.py` — Cálculo determinístico de **P/L, DY 12m, P/VP, ROE, Crescimento de receita 3y CAGR, Volatilidade 12m, Market Cap**. Inputs: B3 (preço, ações em circulação, proventos) + CVM ITR/DFP (DRE, balanço).
+- `equity_scorer.py` — Score 0-100 da ação combinando as métricas-âncora vs setor (mediana). Saída usada pelo XAI Waterfall.
+
+**FIIs (`backend/core/fii/`):**
+- `fii_metrics.py` — Cálculo determinístico de **DY 12m, P/VP, Vacância (física e financeira), Patrimônio Líquido, Rentabilidade total 12m**. Inputs: CVM Informe Mensal/Trimestral + B3 (cotação, proventos).
+- `fii_scorer.py` — Score 0-100 do FII vs IFIX. Decompõe em DY-vs-IFIX, P/VP, vacância, segmento (defensivo×cíclico), tamanho.
+
+**ML/XAI (`backend/ml/`):**
+- `xai_explainer.py` — Multi-tipo. Para RF gera Waterfall de taxa; para Ação gera Waterfall de score (P/L, DY, ROE, crescimento, sentiment); para FII gera Waterfall (DY-vs-IFIX, P/VP, vacância, segmento, PL).
+- `opportunity_scorer.py` — Veredito Quente/Morna/Fria (Isolation Forest + regras de domínio) por tipo.
+- `sentiment_analyzer.py` — Score de sentiment de notícias 30d (-1 a +1) sobre RAG indexado.
 
 ### 2.4 Camada de API e Inteligência
-- **FastAPI** (`backend/api/main.py`) — endpoints REST + SSE (ver [`implementation_plan.md.resolved`](implementation_plan.md.resolved#6-endpoints-fastapi)).
+- **FastAPI** (`backend/api/main.py`) — endpoints REST + SSE (ver [`implementation_plan.md.resolved`](implementation_plan.md.resolved#6-endpoints-fastapi)). Endpoints segregados por bloco:
+  - RF: `/api/v1/rf/screener`, `/api/v1/rf/offer/{id}`, `/api/v1/rf/offer/{id}/xai`
+  - RV: `/api/v1/rv/screener`, `/api/v1/rv/acao/{ticker}`, `/api/v1/rv/acao/{ticker}/xai`
+  - FII: `/api/v1/fii/screener`, `/api/v1/fii/{ticker}`, `/api/v1/fii/{ticker}/xai`
+  - Comuns: `/api/v1/macro/insights`, `/api/v1/compare`, `/api/v1/relatorio/{id}`, `/api/v1/chat/stream`
 - **`backend/agents/state.py`** — `AgentState(BaseModel)`: histórico de mensagens, contexto da oferta selecionada, snapshot macro vigente.
 - **`backend/agents/graph.py`** — `StateGraph(AgentState)`:
-  - Nó `router`: classifica intenção do usuário (consulta tabela, raio-x, comparação, dúvida geral).
-  - Ramos paralelizáveis: `screener_tool`, `xai_tool`, `news_rag_tool`, `macro_calendar_tool`, `lastro_decoder`, `primario_secundario_tool`.
-  - Nó `synthesizer`: junta resultados das tools em resposta natural com referências.
+  - Nó `router`: classifica intenção do usuário (consulta tabela, raio-x, comparação, dúvida geral) e identifica o **bloco** (RF/RV/FII).
+  - Ramos paralelizáveis:
+    - **Comuns:** `news_rag_tool`, `macro_calendar_tool`, `compare_tool` (multi-tipo), `report_tool`.
+    - **RF:** `screener_rf_tool`, `xai_rf_tool`, `lastro_decoder_tool`, `primario_secundario_tool`.
+    - **RV (Ação):** `screener_acao_tool`, `xai_acao_tool` (P/L, DY, ROE, crescimento, sentiment), `equity_metrics_tool`.
+    - **FII:** `screener_fii_tool`, `xai_fii_tool` (DY-vs-IFIX, P/VP, vacância, segmento, PL), `fii_metrics_tool`.
+  - Nó `synthesizer`: junta resultados das tools em resposta natural com referências (cita coordenador líder, fonte e data).
   - Checkpointer `MemorySaver` mantém estado durante a sessão (futuramente SQLite).
 - **Tools** são funções LangChain decoradas com `@tool`, com schema Pydantic. Cada uma é unitariamente testável.
 
 ### 2.5 Camada de Apresentação
 - **Next.js 16** App Router (ver [`frontend_design.md.resolved`](frontend_design.md.resolved)).
-- 4 páginas principais: `/` (Dashboard), `/screener`, `/raio-x/[id]`, `/copiloto`.
+- **8 páginas planas no Sidebar (sem hierarquia RF/RV):**
+  - `/` Dashboard Macro (cross-cut)
+  - `/renda-variavel` Renda Variável (foco principal)
+  - `/fiis` FIIs
+  - `/screener` Screener Renda Fixa (segregado)
+  - `/raio-x/[id]` Raio-X — adapta layout via `?tipo=rf|acao|fii`
+  - `/compare` Comparador Head-to-Head — variantes RF/Ação/FII
+  - `/copiloto` Co-piloto
+  - `/relatorio` Relatório analítico exportável
 - Server Components consomem a API via fetch direto; client components (chat, tabela interativa) usam `'use client'`.
 - Streaming SSE no Co-piloto via EventSource.
 
@@ -154,15 +215,15 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 
 ## 4. Mapeamento dos 7 Diferenciais → Componentes
 
-| Diferencial | Camada | Arquivos principais | Saída na UI |
-|-------------|--------|---------------------|-------------|
-| **1. Lastro Decoder** | Domínio + Tool | `backend/core/lastro_decoder.py`, `backend/agents/tools/lastro_tool.py` | Painel no Raio-X com devedor, concentração, setor, score. |
-| **2. Primário ↔ Secundário** | Tool (ANBIMA/B3) | `backend/agents/tools/primario_secundario_tool.py` | Comparativo lado a lado no Raio-X (ágio em bps). |
-| **3. Janela de Reserva Inteligente** | Domínio (atributo derivado) | `backend/core/models.py` (`Oferta.urgency_score`) | Badge no Screener + alerta de janelas fechando. |
-| **4. Macro-XAI Waterfall** | ML + UI | `backend/ml/xai_explainer.py`, componente Recharts | Gráfico de cascata no Raio-X (Curva DI → fatores → Taxa Final). |
-| **5. Co-piloto RAG (notícias)** | Ingestão + Tool | `backend/ingestion/news/`, `backend/agents/tools/news_rag_tool.py` | Co-piloto cita notícias com data/fonte/link. |
-| **6. Macro Calendar Awareness** | Tool + UI | `backend/agents/tools/macro_calendar_tool.py` | Badge no Dashboard + alerta de janelas pré-COPOM. |
-| **7. Comparador Head-to-Head** | Domínio + Tool + UI | `backend/core/comparator.py`, `backend/agents/tools/compare_tool.py`, `app/compare/page.tsx` | Página `/compare?a=X&b=Y`: 8 critérios ponderados (TEA, score, rating, lastro, prêmio, urgência, ticket, incentivo fiscal), vencedor por critério, score 0–100, síntese natural e 2 recomendações (conservador / arrojado). Acessível pela tabela do Screener (multi-select de 2 ofertas) e pelo Co-piloto (intent "compare" via 2 IDs OF-NNNN). |
+| Diferencial | Bloco | Arquivos principais | Saída na UI |
+|-------------|-------|---------------------|-------------|
+| **1. Lastro Decoder** | RF | `backend/core/rf/lastro_decoder.py`, `backend/agents/tools/lastro_tool.py` | Painel no Raio-X RF (CRI/CRA): devedor, concentração, setor, score. |
+| **2. Primário ↔ Secundário** | RF + RV | `backend/core/rf/primario_secundario.py`, `backend/agents/tools/primario_secundario_tool.py` | RF: comparativo taxa primária vs ANBIMA. RV: preço de IPO vs cotação pós-listagem (B3 D-1). |
+| **3. Janela de Reserva** | RF + RV + FII | `backend/core/models.py` (`urgency_score`) | Badge nos 3 Screeners + bloco no Raio-X. |
+| **4. XAI Waterfall** | RF + RV + FII | `backend/ml/xai_explainer.py` (multi-tipo), `backend/core/equity/equity_scorer.py`, `backend/core/fii/fii_scorer.py` | RF: Curva DI → fatores → Taxa. Ação: setor médio → P/L, DY, ROE, crescimento, sentiment → Score. FII: IFIX → DY-vs-IFIX, P/VP, vacância, segmento, PL → Score. |
+| **5. Co-piloto RAG (notícias)** | RF + RV + FII | `backend/ingestion/news/` (RSS + IPE), `backend/agents/tools/news_rag_tool.py` | Co-piloto cita notícias e Fato Relevante com data/fonte/link. |
+| **6. Macro Calendar** | RF + RV + FII | `backend/agents/tools/macro_calendar_tool.py` | Badge no Dashboard + alertas pré-COPOM/IPCA/leilão Tesouro em ofertas com janela próxima. |
+| **7. Comparador Head-to-Head** | RF + RV + FII | `backend/core/comparator.py` (3 variantes), `backend/agents/tools/compare_tool.py`, `app/compare/page.tsx` | Página `/compare?a=X&b=Y&tipo=rf\|acao\|fii`: critérios ponderados específicos por bloco (RF=8, Ação=8, FII=7), vencedor por critério, score 0-100, recomendações por perfil (conservador/arrojado). Acessível pelos Screeners (multi-select) e pelo Co-piloto. |
 
 ---
 
@@ -201,14 +262,22 @@ O TAPI prevê desenvolvimento **individual**. Logo, abandonamos a divisão em sq
 
 ---
 
-## 7. O que vai acontecer na primeira semana (até kickoff 08/05)
+## 7. Status 09/05 (após kickoff 08/05)
 
-1. `mockData.ts` + `mock_data.py` espelhados, cobrindo os 5 tipos de ativo (Debênture, CRI, CRA, CDB/LCI/LCA/LF) com campos dos 6 diferenciais.
+Pronto:
+1. `mockData.ts` + `mock_data.py` espelhados; cobrem RF (5 tipos) e RV (IPO/Follow-on/Re-IPO/BDR).
 2. `math_engine.py` com TEA + DU/DC + testes verdes.
-3. **1 conector real** (preferência: CVM ou ANBIMA — APIs públicas, baixo risco de quebra).
-4. FastAPI esqueleto com `/screener` e `/insights`.
-5. Frontend Next.js puxando da API (mock + 1 fonte real).
-6. LangGraph mínimo: 1 router + 1 tool (`screener_tool`) + 1 synthesizer.
-7. Lista de perguntas afiadas para o BTG (fontes oficiais, granularidade, casos de uso, métricas de sucesso).
+3. Conectores reais: **CVM** (estrutura ofertas RF + RV), **ANBIMA** (secundário RF), **BCB SGS** (macro), **Tesouro** (curva benchmark), **RSS news**.
+4. FastAPI rodando com endpoints RF + RV (estrutura) e macro.
+5. Frontend Next.js com Dashboard, Screener RF, Renda Variável, Raio-X RF, Comparador RF×RF, Co-piloto, Relatório.
+6. LangGraph com router + screener_tool + synthesizer (RF).
+7. `comparator.py` com variante RF×RF (8 critérios) + UI `/compare`.
 
-Tudo o que não estiver acima na semana 1 é v1 ou v2.
+A construir nas 3 semanas restantes (até 28/05):
+1. **Conector B3 D-1** (substitui BRAPI removido) — cotação oficial de ações + FIIs.
+2. **Página `/fiis`** + Raio-X variante `?tipo=fii` + módulo `backend/core/fii/` (DY, P/VP, vacância, PL).
+3. **Raio-X variante `?tipo=acao`** + módulo `backend/core/equity/` (P/L, DY, ROE, crescimento, sentiment).
+4. **Comparador Ação×Ação e FII×FII** (estender `comparator.py`).
+5. **CVM IPE/Fato Relevante** no news collector + dedupe por similaridade.
+6. **Macro Calendar real** (COPOM + IPCA + leilão Tesouro), substitui mock.
+7. Disclaimer regulatório fixo + botão "ver fonte" em cada número.

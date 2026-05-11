@@ -1,0 +1,286 @@
+"""Geração de relatório analítico consolidado.
+
+Cobre o entregável do TAPI: "relatórios analíticos com suporte quantitativo
+e interpretativo". 5 blocos: panorama macro, top ofertas (RF + RV),
+anomalias, contexto de notícias, síntese LLM.
+
+A síntese tenta usar Ollama via `agents.graph._ollama_llm()`; se Ollama
+estiver offline, cai em fallback determinístico que ainda entrega
+parágrafos coerentes baseados nos dados.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import Literal
+
+from .models import (
+    Anomalia,
+    FiltrosRelatorio,
+    FonteUtilizada,
+    Noticia,
+    Oferta,
+    OfertaRV,
+    RelatorioAnalitico,
+    Termometro,
+)
+
+logger = logging.getLogger(__name__)
+
+DISCLAIMER = (
+    "Material de caráter exclusivamente informativo, elaborado para fins ilustrativos "
+    "no contexto do case BTG Pactual (TAPI 2026). Não constitui recomendação de "
+    "investimento, análise de valor mobiliário (CVM Resolução 20) ou consultoria "
+    "(CVM Resolução 19). Investimentos em ofertas primárias envolvem riscos de "
+    "crédito, liquidez e prazo. Consulte sempre o prospecto da oferta e seu assessor "
+    "de investimentos antes de decidir."
+)
+
+
+def _fontes_padrao() -> list[FonteUtilizada]:
+    """Inventário das fontes públicas usadas pelo agente."""
+    coleta = datetime.now(timezone.utc).date().isoformat()
+    return [
+        FonteUtilizada(
+            nome="Banco Central — SGS",
+            url="https://api.bcb.gov.br/dados/serie",
+            descricao="SELIC, IPCA, CDI, USD/PTAX, expectativas Focus.",
+            data_coleta=coleta,
+        ),
+        FonteUtilizada(
+            nome="CVM — Resolução 160 (Open Data)",
+            url="https://dados.cvm.gov.br/dataset/oferta-distrib",
+            descricao="Cadastro oficial de ofertas primárias (RF e RV).",
+            data_coleta=coleta,
+        ),
+        FonteUtilizada(
+            nome="ANBIMA — Mercado Secundário",
+            url="https://www.anbima.com.br/informacoes/merc-sec-debentures/",
+            descricao="Cotações públicas diárias de debêntures e letras.",
+            data_coleta=coleta,
+        ),
+        FonteUtilizada(
+            nome="Tesouro Transparente",
+            url="https://www.tesourotransparente.gov.br/",
+            descricao="Taxas e PUs de títulos públicos federais.",
+            data_coleta=coleta,
+        ),
+        FonteUtilizada(
+            nome="B3 — Boletim D-1",
+            url="https://arquivos.b3.com.br/",
+            descricao="Cotações oficiais de fechamento (ações, FIIs, BDRs) e proventos.",
+            data_coleta=coleta,
+        ),
+        FonteUtilizada(
+            nome="RSS — G1 Economia, InfoMoney, Brazil Journal",
+            url="https://g1.globo.com/rss/g1/economia/",
+            descricao="Notícias macro e corporativas para contexto.",
+            data_coleta=coleta,
+        ),
+    ]
+
+
+# ============================================================
+# Síntese executiva — LLM com fallback determinístico
+# ============================================================
+
+PROMPT_SINTESE = """Você é um analista do BTG Pactual gerando a síntese executiva de \
+um relatório analítico de ofertas primárias (renda fixa + renda variável).
+
+Escreva em português brasileiro, 3 parágrafos, técnico mas acessível. Use os dados \
+abaixo como fonte da verdade. Cite emissores, taxas e tickers concretos. Não invente \
+números — se um campo estiver vazio, omita.
+
+Estrutura sugerida:
+§1 Panorama macro (SELIC, IPCA, projeções, eventos próximos)
+§2 Destaques de ofertas (3-5 ofertas RF + 1-2 RV mais relevantes)
+§3 Riscos e oportunidades observados (anomalias + contexto de notícias)
+
+# Dados
+{contexto}
+
+# Síntese executiva:"""
+
+
+def _construir_contexto(
+    termometro: Termometro,
+    top_rf: list[Oferta],
+    top_rv: list[OfertaRV],
+    anomalias: list[Anomalia],
+    noticias: list[Noticia],
+) -> str:
+    """Serializa os dados em texto para o prompt do LLM."""
+    linhas: list[str] = []
+
+    linhas.append("## Macro")
+    linhas.append(
+        f"SELIC: {termometro.selic_atual}% (proj 12m {termometro.selic_projecao_12m}%)"
+    )
+    linhas.append(
+        f"IPCA 12m: {termometro.ipca_12m}% (proj {termometro.ipca_projecao}%)"
+    )
+    linhas.append(f"USD: {termometro.dolar} | Ibov: {termometro.ibovespa} ({termometro.ibovespa_delta:+.2f}%)")
+
+    linhas.append("\n## Top Ofertas RF")
+    for o in top_rf[:8]:
+        linhas.append(
+            f"- {o.id} {o.emissor} ({o.tipo}) {o.indexador} {o.taxa}{o.unidade} · "
+            f"{o.prazo_label} · rating {o.rating} · score {o.score_oportunidade} · "
+            f"veredito {o.veredito}"
+        )
+
+    if top_rv:
+        linhas.append("\n## Top Ofertas RV")
+        for r in top_rv[:5]:
+            faixa = (
+                f"R$ {r.preco_minimo:.2f}–{r.preco_maximo:.2f}"
+                if r.preco_minimo and r.preco_maximo
+                else "—"
+            )
+            cot = f"cot R$ {r.cotacao_atual:.2f} ({r.delta_24h_pct:+.1f}%)" if r.cotacao_atual else "pré-IPO"
+            linhas.append(
+                f"- {r.id} {r.emissor} ({r.tipo_oferta}) ticker {r.ticker or 'n/a'} · "
+                f"faixa {faixa} · {cot} · coord {r.coordenador_lider or 'n/a'}"
+            )
+
+    if anomalias:
+        linhas.append("\n## Anomalias")
+        for a in anomalias[:5]:
+            linhas.append(f"- {a.instituicao} {a.produto} {a.taxa_display} — {a.descricao} ({a.severidade})")
+
+    if noticias:
+        linhas.append("\n## Notícias relevantes (últimas)")
+        for n in noticias[:5]:
+            emissores = ", ".join(n.emissores_match) if n.emissores_match else "geral"
+            linhas.append(f"- [{n.fonte}] {n.titulo} · emissores: {emissores}")
+
+    return "\n".join(linhas)
+
+
+def _sintese_deterministica(
+    termometro: Termometro,
+    top_rf: list[Oferta],
+    top_rv: list[OfertaRV],
+    anomalias: list[Anomalia],
+    noticias: list[Noticia],
+) -> str:
+    """Fallback se o LLM estiver offline. Gera 3 parágrafos coerentes."""
+    p1 = (
+        f"O cenário macro corrente apresenta SELIC em {termometro.selic_atual}% com "
+        f"projeção 12m de {termometro.selic_projecao_12m}%, e IPCA acumulado em "
+        f"{termometro.ipca_12m}% (projetado em {termometro.ipca_projecao}%). "
+        f"O dólar é negociado a R$ {termometro.dolar} e o Ibovespa está em "
+        f"{termometro.ibovespa} ({termometro.ibovespa_delta:+.2f}% no dia). "
+        f"{termometro.resumo_ia}"
+    )
+
+    quentes = [o for o in top_rf if o.veredito == "Quente"][:3]
+    rf_txt = ", ".join(
+        f"{o.emissor} ({o.indexador} {o.taxa}{o.unidade}, {o.prazo_label})"
+        for o in quentes
+    ) or "nenhuma oferta com veredito Quente no recorte atual"
+    rv_txt = (
+        f" Em renda variável, destaque para {top_rv[0].emissor} "
+        f"({top_rv[0].tipo_oferta}, coord. {top_rv[0].coordenador_lider or 'n/a'})"
+        if top_rv
+        else ""
+    )
+    p2 = (
+        f"Entre as ofertas em distribuição, os destaques de oportunidade são: {rf_txt}."
+        f"{rv_txt}. As janelas de reserva e os scores XAI sugerem que estas ofertas "
+        f"apresentam prêmio acima da média de seus segmentos."
+    )
+
+    if anomalias:
+        ano_txt = " ".join(
+            f"{a.instituicao} sinaliza {a.descricao.lower()};" for a in anomalias[:2]
+        )
+        p3_anom = f"Anomalias identificadas: {ano_txt} "
+    else:
+        p3_anom = ""
+    if noticias:
+        n0 = noticias[0]
+        p3_news = (
+            f"No fluxo informacional, destaque para a manchete \"{n0.titulo}\" "
+            f"({n0.fonte}), que pode impactar a precificação dos ativos correlatos. "
+        )
+    else:
+        p3_news = ""
+    p3 = (
+        f"{p3_anom}{p3_news}A análise integrada sugere acompanhar os eventos macro "
+        f"próximos antes de decisões de alocação de prazo longo."
+    )
+
+    return f"{p1}\n\n{p2}\n\n{p3}"
+
+
+def _sintese_llm(contexto: str) -> tuple[str, Literal["ollama", "deterministico"]]:
+    """Tenta gerar via Ollama; se falhar, devolve None para fallback."""
+    try:
+        from backend.agents.graph import _ollama_llm
+        llm = _ollama_llm()
+        if llm is None:
+            return "", "deterministico"
+        prompt = PROMPT_SINTESE.format(contexto=contexto)
+        response = llm.invoke(prompt)
+        text = response.content if hasattr(response, "content") else str(response)
+        return text.strip(), "ollama"
+    except Exception as exc:
+        logger.warning("Síntese LLM falhou (%s); fallback determinístico", exc)
+        return "", "deterministico"
+
+
+# ============================================================
+# API pública
+# ============================================================
+
+def gerar_relatorio(
+    *,
+    filtros: FiltrosRelatorio,
+    termometro: Termometro,
+    eventos_proximos,
+    todas_ofertas_rf: list[Oferta],
+    todas_ofertas_rv: list[OfertaRV],
+    anomalias: list[Anomalia],
+    noticias: list[Noticia],
+) -> RelatorioAnalitico:
+    """Monta o relatório analítico aplicando filtros e gerando síntese."""
+    rf_filtradas = list(todas_ofertas_rf) if filtros.incluir_rf else []
+    if filtros.tipo_oferta:
+        rf_filtradas = [o for o in rf_filtradas if o.tipo in filtros.tipo_oferta]
+    if filtros.distribuidor:
+        rf_filtradas = [
+            o for o in rf_filtradas
+            if any(d in o.distribuidor for d in filtros.distribuidor)
+        ]
+    if filtros.indexador:
+        rf_filtradas = [o for o in rf_filtradas if o.indexador == filtros.indexador]
+
+    rf_filtradas.sort(key=lambda o: o.score_oportunidade, reverse=True)
+    top_rf = rf_filtradas[:10]
+
+    top_rv = list(todas_ofertas_rv) if filtros.incluir_rv else []
+    top_rv = top_rv[:5]
+
+    contexto = _construir_contexto(termometro, top_rf, top_rv, anomalias, noticias)
+    sintese, fonte_sintese = _sintese_llm(contexto)
+    if not sintese:
+        sintese = _sintese_deterministica(termometro, top_rf, top_rv, anomalias, noticias)
+        fonte_sintese = "deterministico"
+
+    return RelatorioAnalitico(
+        id=f"REL-{uuid.uuid4().hex[:8].upper()}",
+        gerado_em=datetime.now(timezone.utc),
+        filtros=filtros,
+        termometro=termometro,
+        eventos_proximos=eventos_proximos,
+        top_ofertas_rf=top_rf,
+        top_ofertas_rv=top_rv,
+        anomalias=anomalias,
+        noticias_destaque=noticias[:5],
+        sintese_executiva=sintese,
+        sintese_fonte=fonte_sintese,
+        fontes_utilizadas=_fontes_padrao(),
+        disclaimer=DISCLAIMER,
+    )

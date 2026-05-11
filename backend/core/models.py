@@ -211,6 +211,52 @@ class ComparacaoOfertas(BaseModel):
     alerta_compatibilidade: str | None = None  # ex: "tipos diferentes — comparação limitada"
 
 
+TipoOfertaRV = Literal["IPO", "Follow-on", "Re-IPO", "Listagem BDR"]
+TipoValorMobiliarioRV = Literal["Ações", "BDR", "UNIT"]
+
+
+class OfertaRV(BaseModel):
+    """Oferta primária de Renda Variável (IPO, Follow-on, BDR).
+
+    Cobre o escopo do TAPI ("renda fixa e renda variável"). Fonte estrutural:
+    CVM Resolução 160 (mesmo dataset das ofertas RF). Cotação para empresas
+    já listadas vem do boletim B3 D-1 (oficial).
+    """
+    id: str
+    emissor: str
+    cnpj: str | None = None
+    ticker: str | None = None  # None se ainda não listada (pré-IPO)
+    tipo_valor_mobiliario: TipoValorMobiliarioRV
+    tipo_oferta: TipoOfertaRV
+    setor: str | None = None
+    coordenador_lider: str | None = None
+
+    # Estrutura da oferta
+    numero_acoes_ofertadas: float | None = None
+    preco_minimo: float | None = None       # faixa indicativa do bookbuilding
+    preco_maximo: float | None = None
+    preco_definido: float | None = None     # após bookbuilding
+    valor_total_ofertado: float | None = None  # BRL
+    valor_minimo_aplicacao: float | None = None
+
+    # Janela
+    data_inicio: date | None = None
+    data_fim: date | None = None
+    data_liquidacao: date | None = None
+    status: str  # "Em distribuição", "Encerrada", "Em análise", ...
+
+    # Cotação atual (preenchido se ticker está no boletim B3 D-1)
+    cotacao_atual: float | None = None
+    delta_24h_pct: float | None = None
+    volume_dia: int | None = None
+    market_cap: float | None = None
+    minima_dia: float | None = None
+    maxima_dia: float | None = None
+
+    listada: bool = False
+    fonte: Literal["cvm_real", "mock"] = "mock"
+
+
 class Oferta(BaseModel):
     id: str
 
@@ -253,3 +299,58 @@ class Oferta(BaseModel):
     premio_bps: int | None = None
 
     valor_minimo: float = Field(ge=0)
+
+
+# ============================================================
+# Relatório Analítico (TAPI: "relatórios analíticos com suporte
+# quantitativo e interpretativo"). Consumido pela página /relatorio
+# que exporta para PDF via window.print().
+# ============================================================
+
+class FiltrosRelatorio(BaseModel):
+    tipo_oferta: list[str] | None = None
+    distribuidor: list[str] | None = None
+    indexador: str | None = None
+    incluir_rv: bool = True
+    incluir_rf: bool = True
+
+
+class FonteUtilizada(BaseModel):
+    nome: str          # "BCB SGS", "CVM Resolução 160", "ANBIMA Pública", ...
+    url: str
+    descricao: str
+    data_coleta: str   # ISO
+
+
+class RelatorioAnalitico(BaseModel):
+    """Relatório analítico consolidado para apresentação/export PDF.
+
+    5 blocos cobrindo o que o TAPI pede: panorama macro, ofertas
+    consolidadas (RF + RV), anomalias, contexto de notícias, síntese
+    interpretativa via LLM. Disclaimer regulatório embutido.
+    """
+    id: str
+    gerado_em: datetime
+    filtros: FiltrosRelatorio
+
+    # §1 Panorama Macro
+    termometro: Termometro
+    eventos_proximos: list[EventoMacro]
+
+    # §2 Top ofertas filtradas
+    top_ofertas_rf: list[Oferta]
+    top_ofertas_rv: list[OfertaRV]
+
+    # §3 Anomalias
+    anomalias: list[Anomalia]
+
+    # §4 Contexto de notícias
+    noticias_destaque: list[Noticia]
+
+    # §5 Síntese interpretativa (LLM ou heurística determinística de fallback)
+    sintese_executiva: str
+    sintese_fonte: Literal["ollama", "deterministico"]
+
+    # Rodapé
+    fontes_utilizadas: list[FonteUtilizada]
+    disclaimer: str

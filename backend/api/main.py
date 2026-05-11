@@ -6,18 +6,34 @@ v0: serve do mock_data; conectores reais entram em v1.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+# Carrega .env.local do root do projeto antes de importar módulos que usam env
+# (OLLAMA_HOST, etc.). Idempotente — não sobrescreve env já setado.
+try:
+    from dotenv import load_dotenv
+    _root = Path(__file__).resolve().parent.parent.parent
+    for _envfile in (".env.local", ".env"):
+        _path = _root / _envfile
+        if _path.exists():
+            load_dotenv(_path, override=False)
+except ImportError:
+    pass
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from backend.api.demo_mode import fonte_mock_demo, is_demo_mode
 from backend.core.comparator import comparar_ofertas
+from backend.core.relatorio import gerar_relatorio
 from backend.core.mock_data import (
     gerar_cenario_macro,
     gerar_curva_di,
     gerar_historico_oferta_stub,
     gerar_ofertas_mercado,
+    gerar_ofertas_rv_mock,
     gerar_sintetica_llm,
     gerar_xai_drivers,
 )
@@ -25,17 +41,26 @@ from backend.core.models import (
     CenarioMacro,
     ComparacaoOfertas,
     Distribuidor,
+    FiltrosRelatorio,
+    FonteUtilizada,
     Lastro,
     Noticia,
     Oferta,
     OfertaCVM,
+    OfertaRV,
     PontoCurvaDI,
     PrecoSecundario,
+    RelatorioAnalitico,
     TipoOferta,
     TituloTesouro,
     XAIDriver,
 )
-from backend.ingestion.connectors.cvm import fetch_ofertas_cvm
+from backend.ingestion.connectors.b3 import (
+    fetch_cotacoes_acoes,
+    fetch_ibovespa,
+    to_termometro_overrides as ibov_overrides,
+)
+from backend.ingestion.connectors.cvm import fetch_ofertas_cvm, fetch_ofertas_rv_cvm
 from backend.ingestion.connectors.secundario import fetch_secundario
 from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
@@ -59,7 +84,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Cache em memória para o v0 (mock determinístico). v1 vai para Postgres.
+# Cache em memória para o v0 (mock curado determinístico).
+#
+# **Mock perpétuo**: as ofertas RF (`_ofertas()`) hoje vêm de
+# `gerar_ofertas_mercado()` e seguirão assim até o pipeline de extração
+# de prospecto chegar (v1, fora do escopo TAPI). A CVM Resolução 160
+# fornece a estrutura da oferta, mas campos como `taxa`, `urgency_score`,
+# `lastro` detalhado e `veredito` exigem leitura do prospecto PDF.
+#
+# Os endpoints `/screener`, `/offer/{id}` e derivados (`/xai`, `/lastro`,
+# `/primario-secundario`, `/compare`) anotam isso com `fonte="mock_curado"`
+# em metadata para a UI sinalizar.
 _OFERTAS_CACHE: list[Oferta] = []
 
 
@@ -93,26 +128,48 @@ def health_check():
 class InsightsResponse(BaseModel):
     cenario: CenarioMacro
     curva_di: list[PontoCurvaDI]
-    fonte_macro: Literal["bcb_real", "mock"]
+    fonte_macro: Literal["bcb_real", "mock_demo"]
 
 
 @app.get("/api/v1/market/insights", response_model=InsightsResponse, response_model_by_alias=True)
-def get_insights():
+def get_insights(request: Request):
     """Snapshot macro + curva DI para o Dashboard.
 
-    SELIC e IPCA12m vêm do BCB SGS em tempo real (com retry + fallback p/ mock).
-    Inclui Diferencial 6 (Macro Calendar) via `cenario.eventos_proximos`.
+    Hidrata o termômetro com fontes reais:
+    - BCB SGS: SELIC, IPCA 12m, dólar PTAX, projeções Focus
+    - B3 D-1 (boletim oficial): Ibovespa (close + delta) — stub até D2-D3
+
+    Modo normal (DEMO_MODE=0): se BCB falhar, retorna 503.
+    Modo demo (DEMO_MODE=1 ou X-Demo-Mode: 1): cai para `gerar_cenario_macro`
+    com `fonte_macro="mock_demo"` para a UI sinalizar.
     """
-    cenario = gerar_cenario_macro()
-    fonte: Literal["bcb_real", "mock"] = "mock"
+    demo = is_demo_mode(request)
+    overrides: dict = {}
 
     snap = fetch_macro_snapshot()
     if snap is not None:
-        cenario = cenario.model_copy(
-            update={"termometro": cenario.termometro.model_copy(update=snap.to_termometro_overrides())}
+        overrides.update(snap.to_termometro_overrides())
+    elif not demo:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "BCB SGS indisponível",
+                "fonte_indisponivel": "bcb",
+                "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+            },
         )
-        fonte = "bcb_real"
 
+    cot_ibov = fetch_ibovespa()
+    if cot_ibov is not None:
+        overrides.update(ibov_overrides(cot_ibov))
+
+    cenario = gerar_cenario_macro()
+    if overrides:
+        cenario = cenario.model_copy(
+            update={"termometro": cenario.termometro.model_copy(update=overrides)}
+        )
+
+    fonte: Literal["bcb_real", "mock_demo"] = "bcb_real" if snap is not None else "mock_demo"
     return InsightsResponse(cenario=cenario, curva_di=gerar_curva_di(), fonte_macro=fonte)
 
 
@@ -130,7 +187,13 @@ def get_screener(
     apenas_janela_aberta: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
 ):
-    """Lista ofertas primárias com filtros.
+    """Lista ofertas primárias RF com filtros.
+
+    **Mock curado** (perpétuo até v1): a CVM R160 fornece estrutura mas não
+    o prospecto. Pipeline de extração de prospecto está fora do escopo TAPI.
+    Os campos derivados (taxa, urgency_score, veredito, lastro detalhado)
+    são curados manualmente. Veja `/api/v1/market/cvm/ofertas` para os dados
+    estruturais reais da CVM.
 
     Diferencial 3 (Janela Inteligente) exposto via `apenas_janela_aberta`
     e ordenação por `urgency_score`.
@@ -164,6 +227,7 @@ def get_screener(
 
 @app.get("/api/v1/offer/{oferta_id}", response_model=Oferta)
 def get_oferta(oferta_id: str):
+    """Detalhe de uma oferta primária RF (mock curado — ver `/screener`)."""
     return _achar_oferta(oferta_id)
 
 
@@ -180,7 +244,13 @@ class XAIResponse(BaseModel):
 
 @app.get("/api/v1/offer/{oferta_id}/xai", response_model=XAIResponse)
 def get_xai(oferta_id: str):
-    """Decomposição waterfall + síntese LLM + histórico 12m."""
+    """Decomposição waterfall + síntese textual + histórico 12m.
+
+    **Stub determinístico até D4** (`backend/ml/llm_client.py`): hoje
+    `gerar_sintetica_llm` retorna template hardcoded e `gerar_xai_drivers`
+    deriva dos números do mock curado. Em D4 a síntese textual passa a vir
+    do Ollama (números continuam vindo de math local sobre dados reais).
+    """
     oferta = _achar_oferta(oferta_id)
     return XAIResponse(
         oferta_id=oferta.id,
@@ -371,6 +441,91 @@ def get_tesouro(apenas_em_oferta: bool = Query(default=True)):
 
 
 # ============================================================
+# Renda Variável (TAPI: "renda fixa e renda variável")
+# ============================================================
+
+class OfertasRVResponse(BaseModel):
+    ofertas: list[OfertaRV]
+    total: int
+    fonte: Literal["cvm_real", "mock_demo"]
+
+
+def _enriquecer_com_cotacoes(ofertas: list[OfertaRV]) -> list[OfertaRV]:
+    """Para ofertas com ticker conhecido, busca cotação atual via B3 D-1.
+
+    Em 10/05 (D1) o conector B3 ainda é stub e devolve dict vazio — as
+    ofertas seguem sem enriquecimento até a implementação real (D2-D3).
+    """
+    tickers = [o.ticker for o in ofertas if o.ticker]
+    if not tickers:
+        return ofertas
+
+    cotacoes = fetch_cotacoes_acoes(tickers)
+    if not cotacoes:
+        return ofertas
+
+    enriquecidas: list[OfertaRV] = []
+    for o in ofertas:
+        if o.ticker and o.ticker in cotacoes:
+            c = cotacoes[o.ticker]
+            enriquecidas.append(o.model_copy(update={
+                "cotacao_atual": c.preco_atual,
+                "delta_24h_pct": c.delta_dia_pct,
+                "volume_dia": c.volume,
+                "market_cap": c.market_cap,
+                "minima_dia": c.minima_dia,
+                "maxima_dia": c.maxima_dia,
+                "listada": True,
+            }))
+        else:
+            enriquecidas.append(o)
+    return enriquecidas
+
+
+@app.get("/api/v1/market/rv", response_model=OfertasRVResponse)
+def get_ofertas_rv(
+    request: Request,
+    apenas_em_distribuicao: bool = Query(default=True),
+    coordenador: str | None = Query(default=None, description="Substring case-insens no coordenador líder"),
+    tipo: str | None = Query(default=None, description="IPO, Follow-on, Re-IPO, Listagem BDR"),
+    limit: int = Query(default=30, ge=1, le=200),
+):
+    """Ofertas primárias de Renda Variável (IPO, Follow-on, BDR).
+
+    Fonte estrutural: CVM Resolução 160 (mesmo dataset de RF).
+    Cotação atual: B3 D-1 (boletim oficial).
+
+    Modo normal: 503 se CVM indisponível.
+    Modo demo: cai para `gerar_ofertas_rv_mock()` com `fonte="mock_demo"`.
+    """
+    demo = is_demo_mode(request)
+    ofertas = fetch_ofertas_rv_cvm(apenas_em_distribuicao=apenas_em_distribuicao, limit=limit)
+    fonte: Literal["cvm_real", "mock_demo"] = "cvm_real"
+
+    if not ofertas:
+        if not demo:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "erro": "CVM Resolução 160 (RV) indisponível",
+                    "fonte_indisponivel": "cvm",
+                    "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+                },
+            )
+        ofertas = gerar_ofertas_rv_mock()
+        fonte = fonte_mock_demo()  # type: ignore[assignment]
+
+    if coordenador:
+        c_lower = coordenador.lower()
+        ofertas = [o for o in ofertas if o.coordenador_lider and c_lower in o.coordenador_lider.lower()]
+    if tipo:
+        ofertas = [o for o in ofertas if o.tipo_oferta == tipo]
+
+    ofertas = _enriquecer_com_cotacoes(ofertas)
+    return OfertasRVResponse(ofertas=ofertas[:limit], total=len(ofertas), fonte=fonte)
+
+
+# ============================================================
 # Comparador head-to-head (Diferencial 7)
 # ============================================================
 
@@ -398,6 +553,89 @@ def get_compare(
         a, b,
         cdi_anual=cenario.termometro.selic_atual * 0.998,  # CDI ≈ SELIC - 0.02pp
         ipca_anual=cenario.termometro.ipca_12m,
+    )
+
+
+# ============================================================
+# Relatório Analítico (TAPI: "relatórios analíticos com suporte
+# quantitativo e interpretativo") — consumido pela página /relatorio
+# ============================================================
+
+@app.get("/api/v1/relatorio", response_model=RelatorioAnalitico)
+def get_relatorio(
+    request: Request,
+    tipo: list[TipoOferta] | None = Query(default=None, description="Filtra RF por tipo"),
+    distribuidor: list[Distribuidor] | None = Query(default=None),
+    indexador: str | None = Query(default=None),
+    incluir_rv: bool = Query(default=True),
+    incluir_rf: bool = Query(default=True),
+):
+    """Gera relatório analítico consolidado (RF + RV + macro + notícias + síntese).
+
+    Modo normal: 503 se BCB indisponível ou se CVM RV indisponível (quando
+    incluir_rv=True). Notícias falham silenciosamente (são contexto best-effort).
+
+    Modo demo: cai para mocks com cada bloco marcado.
+    """
+    demo = is_demo_mode(request)
+    filtros = FiltrosRelatorio(
+        tipo_oferta=[str(t) for t in tipo] if tipo else None,
+        distribuidor=[str(d) for d in distribuidor] if distribuidor else None,
+        indexador=indexador,
+        incluir_rv=incluir_rv,
+        incluir_rf=incluir_rf,
+    )
+
+    # Macro hidratado (mesma lógica do /insights)
+    overrides: dict = {}
+    snap = fetch_macro_snapshot()
+    if snap is not None:
+        overrides.update(snap.to_termometro_overrides())
+    elif not demo:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "BCB SGS indisponível — relatório requer macro real",
+                "fonte_indisponivel": "bcb",
+            },
+        )
+    cot_ibov = fetch_ibovespa()
+    if cot_ibov is not None:
+        overrides.update(ibov_overrides(cot_ibov))
+
+    cenario = gerar_cenario_macro()
+    if overrides:
+        cenario = cenario.model_copy(
+            update={"termometro": cenario.termometro.model_copy(update=overrides)}
+        )
+
+    # RV: tenta CVM; em modo normal exige real, em demo cai pro mock
+    ofertas_rv: list[OfertaRV] = []
+    if incluir_rv:
+        ofertas_rv = fetch_ofertas_rv_cvm(apenas_em_distribuicao=True, limit=20)
+        if not ofertas_rv:
+            if not demo:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "erro": "CVM RV indisponível — desative incluir_rv ou tente mais tarde",
+                        "fonte_indisponivel": "cvm",
+                    },
+                )
+            ofertas_rv = gerar_ofertas_rv_mock()
+        ofertas_rv = _enriquecer_com_cotacoes(ofertas_rv)
+
+    # Notícias: best-effort (contexto, não bloqueia)
+    noticias = fetch_noticias(apenas_com_match=False, limit=10)
+
+    return gerar_relatorio(
+        filtros=filtros,
+        termometro=cenario.termometro,
+        eventos_proximos=cenario.eventos_proximos,
+        todas_ofertas_rf=_ofertas() if incluir_rf else [],
+        todas_ofertas_rv=ofertas_rv,
+        anomalias=cenario.anomalias,
+        noticias=noticias,
     )
 
 

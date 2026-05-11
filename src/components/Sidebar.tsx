@@ -72,8 +72,10 @@ export function Sidebar() {
       <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <a href="/" style={getLinkStyle('/')}>📊 Dashboard Macro</a>
         <a href="/screener" style={getLinkStyle('/screener')}>🔍 Screener</a>
+        <a href="/renda-variavel" style={getLinkStyle('/renda-variavel')}>📈 Renda Variável</a>
         <a href="/raio-x" style={getLinkStyle('/raio-x')}>🧪 Raio-X XAI</a>
         <a href="/copiloto" style={getLinkStyle('/copiloto')}>💬 Co-Piloto AI</a>
+        <a href="/relatorio" style={getLinkStyle('/relatorio')}>📄 Relatório</a>
       </nav>
 
       <div style={{ marginTop: 'auto', padding: '16px 0', borderTop: '1px solid var(--border)' }}>

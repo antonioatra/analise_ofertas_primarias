@@ -431,3 +431,92 @@ tbody tr:hover {
   .grid-responsive-4 { grid-template-columns: repeat(2, 1fr) !important; }
   .grid-responsive-2 { grid-template-columns: 1fr !important; }
 }
+
+/* ============================================================
+   PRINT — usado pela página /relatorio (window.print()).
+   Adapta o tema dark para A4 com cores legíveis no papel.
+   ============================================================ */
+
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 14mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  /* Esconde sidebar, navegação e elementos interativos */
+  aside,
+  .no-print,
+  button,
+  nav {
+    display: none !important;
+  }
+
+  /* O conteúdo principal ocupa toda a página */
+  main, .main-content, body > div {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    display: block !important;
+  }
+
+  /* Cards / containers viram caixas com borda preta clara */
+  .print-card,
+  [data-print-card] {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: 1px solid #d1d5db !important;
+    box-shadow: none !important;
+    page-break-inside: avoid;
+    margin-bottom: 14px;
+    padding: 14px;
+    border-radius: 4px;
+  }
+
+  h1, h2, h3, h4 { color: #0f172a !important; page-break-after: avoid; }
+  h1 { font-size: 20pt; }
+  h2 { font-size: 14pt; margin-top: 12pt; }
+  h3 { font-size: 12pt; }
+
+  p, td, th, li {
+    color: #1f2937 !important;
+    font-size: 10.5pt;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    page-break-inside: auto;
+  }
+  th, td {
+    border: 1px solid #d1d5db !important;
+    padding: 6px 8px !important;
+    text-align: left;
+    background: #ffffff !important;
+  }
+  th {
+    background: #f3f4f6 !important;
+    font-weight: 600;
+  }
+  tr { page-break-inside: avoid; page-break-after: auto; }
+
+  a { color: #1d4ed8 !important; text-decoration: underline; }
+
+  .print-disclaimer {
+    border-top: 1px solid #d1d5db;
+    margin-top: 16pt;
+    padding-top: 8pt;
+    font-size: 9pt !important;
+    color: #4b5563 !important;
+  }
+
+  .print-page-break { page-break-before: always; }
+}

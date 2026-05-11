@@ -24,6 +24,9 @@ BCB_API_BASE = "https://api.bcb.gov.br/dados/serie"
 SERIE_SELIC_ANUALIZADA = 1178   # SELIC anualizada base 252 (% a.a.) — diário
 SERIE_IPCA_MENSAL = 433         # IPCA variação mensal (%) — mensal
 SERIE_CDI_DIARIO = 12           # Taxa CDI (% a.d.) — diário
+SERIE_USD_PTAX_VENDA = 1        # USD/BRL PTAX venda (R$) — diário
+SERIE_FOCUS_SELIC_12M = 4189    # Expectativa Focus SELIC fim 12m (% a.a.)
+SERIE_FOCUS_IPCA_12M = 4188     # Expectativa Focus IPCA acumulado 12m (%)
 
 
 class BCBConnectorError(RuntimeError):
@@ -36,14 +39,28 @@ class MacroSnapshotBCB:
     selic_atual: float
     ipca_12m: float
     cdi_anualizado: float
-    data_atualizacao: str  # ISO date da última observação SELIC
+    dolar_venda: float | None         # USD/BRL PTAX venda
+    selic_proj_12m: float | None      # expectativa Focus
+    ipca_proj_12m: float | None       # expectativa Focus
+    data_atualizacao: str             # ISO date da última observação SELIC
 
     def to_termometro_overrides(self) -> dict[str, Any]:
-        """Devolve dict pronto para hidratar `Termometro` do mock."""
-        return {
+        """Devolve dict pronto para hidratar `Termometro` do mock.
+
+        Inclui apenas campos com valor não-nulo, pra preservar o mock como
+        fallback dos campos que falharem na coleta real.
+        """
+        ov: dict[str, Any] = {
             "selic_atual": round(self.selic_atual, 2),
             "ipca_12m": round(self.ipca_12m, 2),
         }
+        if self.dolar_venda is not None:
+            ov["dolar"] = round(self.dolar_venda, 4)
+        if self.selic_proj_12m is not None:
+            ov["selic_projecao_12m"] = round(self.selic_proj_12m, 2)
+        if self.ipca_proj_12m is not None:
+            ov["ipca_projecao"] = round(self.ipca_proj_12m, 2)
+        return ov
 
 
 @retry(
@@ -100,6 +117,47 @@ def _ipca_acumulado_12m() -> float:
     return (acumulado - 1) * 100
 
 
+def _dolar_ptax() -> float | None:
+    """USD/BRL PTAX venda fim-de-dia (BCB SGS série 1)."""
+    try:
+        pontos = _fetch_serie(SERIE_USD_PTAX_VENDA, ultimos_n=1)
+        return float(pontos[-1]["valor"]) if pontos else None
+    except (httpx.HTTPError, BCBConnectorError, KeyError, ValueError) as exc:
+        logger.warning("PTAX venda: falhou (%s)", exc)
+        return None
+
+
+def _focus_selic_12m() -> float | None:
+    """Expectativa Focus SELIC fim 12m (média da pesquisa Focus)."""
+    try:
+        pontos = _fetch_serie(SERIE_FOCUS_SELIC_12M, ultimos_n=1)
+        return float(pontos[-1]["valor"]) if pontos else None
+    except (httpx.HTTPError, BCBConnectorError, KeyError, ValueError) as exc:
+        logger.warning("Focus SELIC 12m: falhou (%s)", exc)
+        return None
+
+
+def _focus_ipca_12m() -> float | None:
+    """Expectativa Focus IPCA acumulado 12m.
+
+    NOTA: a série 4188 do SGS pode retornar projeção mensal específica
+    (não 12m acumulado) dependendo do contexto da última divulgação.
+    Para evitar exibir valor com semântica confusa na UI, retornamos None
+    quando o valor parece ser projeção mensal (< 2%). Valores >= 2%
+    são consistentes com IPCA acumulado 12m.
+    """
+    try:
+        pontos = _fetch_serie(SERIE_FOCUS_IPCA_12M, ultimos_n=1)
+        if not pontos:
+            return None
+        valor = float(pontos[-1]["valor"])
+        # Heurística: IPCA 12m sempre > 2% no Brasil moderno; abaixo é mensal
+        return valor if valor >= 2.0 else None
+    except (httpx.HTTPError, BCBConnectorError, KeyError, ValueError) as exc:
+        logger.warning("Focus IPCA 12m: falhou (%s)", exc)
+        return None
+
+
 def _to_iso(data_br: str) -> str:
     """Converte 'DD/MM/YYYY' → 'YYYY-MM-DD'."""
     return datetime.strptime(data_br, "%d/%m/%Y").date().isoformat()
@@ -121,13 +179,23 @@ def fetch_macro_snapshot(_cache_bust: int = 0) -> MacroSnapshotBCB | None:
         selic, data_iso = _selic_atual()
         cdi = _cdi_anualizado()
         ipca = _ipca_acumulado_12m()
+        # Os 3 abaixo são best-effort — falham silenciosamente
+        dolar = _dolar_ptax()
+        selic_proj = _focus_selic_12m()
+        ipca_proj = _focus_ipca_12m()
         snap = MacroSnapshotBCB(
             selic_atual=selic,
             ipca_12m=ipca,
             cdi_anualizado=cdi,
+            dolar_venda=dolar,
+            selic_proj_12m=selic_proj,
+            ipca_proj_12m=ipca_proj,
             data_atualizacao=data_iso,
         )
-        logger.info("BCB snapshot OK: SELIC=%.2f IPCA12m=%.2f CDI=%.2f", selic, ipca, cdi)
+        logger.info(
+            "BCB snapshot OK: SELIC=%.2f IPCA12m=%.2f CDI=%.2f USD=%s SELIC12m_focus=%s IPCA12m_focus=%s",
+            selic, ipca, cdi, dolar, selic_proj, ipca_proj,
+        )
         return snap
     except (httpx.HTTPError, httpx.TimeoutException, BCBConnectorError, KeyError, ValueError) as exc:
         logger.warning("BCB snapshot falhou (%s); usando fallback", exc)

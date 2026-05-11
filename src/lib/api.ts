@@ -1,6 +1,13 @@
 // Cliente da API FastAPI — tipado, com fallback gracioso pra mock se offline.
 
-import type { CenarioMacro, ComparacaoOfertas, Oferta, XAIDriver } from '@/src/data/mockData';
+import type {
+  CenarioMacro,
+  ComparacaoOfertas,
+  Oferta,
+  OfertaRV,
+  RelatorioAnalitico,
+  XAIDriver,
+} from '@/src/data/mockData';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -120,3 +127,50 @@ export const fetchCompare = (idA: string, idB: string, signal?: AbortSignal) =>
     `/api/v1/compare?id_a=${encodeURIComponent(idA)}&id_b=${encodeURIComponent(idB)}`,
     signal,
   );
+
+// Renda Variável
+
+export interface OfertasRVResponse {
+  ofertas: OfertaRV[];
+  total: number;
+  fonte: 'cvm_real' | 'mock';
+}
+
+export interface RVFilters {
+  apenas_em_distribuicao?: boolean;
+  coordenador?: string;
+  tipo?: 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR';
+  limit?: number;
+}
+
+export function fetchOfertasRV(filters: RVFilters = {}, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  if (filters.apenas_em_distribuicao != null)
+    params.set('apenas_em_distribuicao', String(filters.apenas_em_distribuicao));
+  if (filters.coordenador) params.set('coordenador', filters.coordenador);
+  if (filters.tipo) params.set('tipo', filters.tipo);
+  if (filters.limit != null) params.set('limit', String(filters.limit));
+  const qs = params.toString();
+  return apiGet<OfertasRVResponse>(`/api/v1/market/rv${qs ? `?${qs}` : ''}`, signal);
+}
+
+// Relatório Analítico
+
+export interface RelatorioFilters {
+  tipo?: string[];
+  distribuidor?: string[];
+  indexador?: string;
+  incluir_rv?: boolean;
+  incluir_rf?: boolean;
+}
+
+export function fetchRelatorio(filters: RelatorioFilters = {}, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  filters.tipo?.forEach((t) => params.append('tipo', t));
+  filters.distribuidor?.forEach((d) => params.append('distribuidor', d));
+  if (filters.indexador) params.set('indexador', filters.indexador);
+  if (filters.incluir_rv != null) params.set('incluir_rv', String(filters.incluir_rv));
+  if (filters.incluir_rf != null) params.set('incluir_rf', String(filters.incluir_rf));
+  const qs = params.toString();
+  return apiGet<RelatorioAnalitico>(`/api/v1/relatorio${qs ? `?${qs}` : ''}`, signal);
+}

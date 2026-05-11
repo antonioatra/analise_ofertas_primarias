@@ -1,0 +1,293 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { TrendingUp, Search } from 'lucide-react';
+import { gerar_ofertas_rv, OfertaRV } from '@/src/data/mockData';
+import { fetchOfertasRV } from '@/src/lib/api';
+
+const TIPOS: Array<'Todos' | 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR'> = [
+  'Todos', 'IPO', 'Follow-on', 'Re-IPO', 'Listagem BDR',
+];
+
+const STATUS_FILTROS = ['Todos', 'Em distribuição', 'Em análise (Bookbuilding)', 'Encerrada'];
+
+function fmtBRL(n: number | null, frac = 2): string {
+  if (n == null) return '—';
+  return n.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: frac,
+    maximumFractionDigits: frac,
+  });
+}
+
+function fmtMilhoes(n: number | null): string {
+  if (n == null) return '—';
+  if (n >= 1_000_000_000) return `R$ ${(n / 1_000_000_000).toFixed(2)} bi`;
+  if (n >= 1_000_000) return `R$ ${(n / 1_000_000).toFixed(2)} mi`;
+  return fmtBRL(n);
+}
+
+export default function RendaVariavelPage() {
+  const [ofertas, setOfertas] = useState<OfertaRV[]>([]);
+  const [fonte, setFonte] = useState<'cvm_real' | 'mock'>('mock');
+  const [filtroTipo, setFiltroTipo] = useState<typeof TIPOS[number]>('Todos');
+  const [filtroStatus, setFiltroStatus] = useState<string>('Todos');
+  const [busca, setBusca] = useState('');
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    (async () => {
+      const real = await fetchOfertasRV({ limit: 50 }, ctrl.signal);
+      if (real && real.ofertas.length > 0) {
+        setOfertas(real.ofertas);
+        setFonte(real.fonte);
+      } else {
+        setOfertas(gerar_ofertas_rv());
+        setFonte('mock');
+      }
+    })();
+    return () => ctrl.abort();
+  }, []);
+
+  const filtradas = ofertas.filter((o) => {
+    if (filtroTipo !== 'Todos' && o.tipo_oferta !== filtroTipo) return false;
+    if (filtroStatus !== 'Todos' && o.status !== filtroStatus) return false;
+    if (busca && !o.emissor.toLowerCase().includes(busca.toLowerCase()) &&
+        !(o.ticker || '').toLowerCase().includes(busca.toLowerCase())) return false;
+    return true;
+  });
+
+  const emDistribuicao = filtradas.filter((o) => o.status === 'Em distribuição').length;
+  const totalOfertado = filtradas.reduce((acc, o) => acc + (o.valor_total_ofertado || 0), 0);
+
+  return (
+    <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
+          <TrendingUp style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          Renda Variável
+        </h1>
+        <span
+          style={{
+            padding: '6px 14px',
+            borderRadius: '9999px',
+            background: fonte === 'cvm_real' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+            color: fonte === 'cvm_real' ? 'var(--success)' : 'var(--warning)',
+            fontFamily: "'Space Grotesk', sans-serif",
+            fontSize: '11px',
+            fontWeight: 600,
+            letterSpacing: '0.04em',
+          }}
+        >
+          {fonte === 'cvm_real' ? '● CVM REAL' : '○ MOCK'}
+        </span>
+      </div>
+      <p style={{ marginBottom: '24px' }}>
+        IPOs, Follow-ons e listagens BDR — fonte estrutural CVM Resolução 160; cotação B3 D-1
+      </p>
+
+      {/* KPIs */}
+      <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
+        <KpiCard label="OFERTAS LISTADAS" value={String(filtradas.length)} />
+        <KpiCard label="EM DISTRIBUIÇÃO" value={String(emDistribuicao)} accent="var(--success)" />
+        <KpiCard label="VOLUME OFERTADO" value={fmtMilhoes(totalOfertado)} />
+      </div>
+
+      {/* Filtros */}
+      <div
+        style={{
+          background: 'var(--surface)',
+          padding: '24px',
+          borderRadius: '8px',
+          border: '1px solid var(--border)',
+          marginBottom: '24px',
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr 1fr',
+          gap: '16px',
+        }}
+      >
+        <div>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>
+            Tipo de Oferta
+          </label>
+          <select
+            value={filtroTipo}
+            onChange={(e) => setFiltroTipo(e.target.value as typeof filtroTipo)}
+            style={selectStyle}
+          >
+            {TIPOS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>
+            Status
+          </label>
+          <select
+            value={filtroStatus}
+            onChange={(e) => setFiltroStatus(e.target.value)}
+            style={selectStyle}
+          >
+            {STATUS_FILTROS.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>
+            Busca por emissor / ticker
+          </label>
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Ex: PETR4, Cosan..."
+              style={{ ...selectStyle, paddingLeft: '32px' }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Tabela */}
+      <div style={{ background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Emissor</th>
+              <th>Ticker</th>
+              <th>Tipo</th>
+              <th>Faixa de Preço</th>
+              <th>Cotação Atual</th>
+              <th>Volume</th>
+              <th>Coordenador</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtradas.slice(0, 30).map((o) => (
+              <tr key={o.id}>
+                <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                  {o.emissor}
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{o.setor || '—'}</div>
+                </td>
+                <td style={{ fontFamily: "'Space Grotesk'", fontWeight: 600 }}>
+                  {o.ticker || <span style={{ color: 'var(--text-muted)' }}>pré-IPO</span>}
+                </td>
+                <td>
+                  <span style={tipoPill(o.tipo_oferta)}>{o.tipo_oferta}</span>
+                </td>
+                <td style={{ fontFamily: "'Space Grotesk'" }}>
+                  {o.preco_minimo != null && o.preco_maximo != null
+                    ? `${fmtBRL(o.preco_minimo)} – ${fmtBRL(o.preco_maximo)}`
+                    : '—'}
+                  {o.preco_definido && (
+                    <div style={{ fontSize: '11px', color: 'var(--success)' }}>
+                      Bookbuilding: {fmtBRL(o.preco_definido)}
+                    </div>
+                  )}
+                </td>
+                <td style={{ fontFamily: "'Space Grotesk'" }}>
+                  {o.cotacao_atual != null ? (
+                    <>
+                      {fmtBRL(o.cotacao_atual)}
+                      {o.delta_24h_pct != null && (
+                        <span
+                          style={{
+                            marginLeft: '8px',
+                            fontSize: '11px',
+                            color: o.delta_24h_pct >= 0 ? 'var(--success)' : 'var(--danger)',
+                          }}
+                        >
+                          {o.delta_24h_pct >= 0 ? '+' : ''}{o.delta_24h_pct.toFixed(2)}%
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ color: 'var(--text-muted)' }}>—</span>
+                  )}
+                </td>
+                <td style={{ fontSize: '12px' }}>{fmtMilhoes(o.volume_dia)}</td>
+                <td style={{ fontSize: '12px' }}>{o.coordenador_lider || '—'}</td>
+                <td>
+                  <span style={statusPill(o.status)}>{o.status}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {filtradas.length > 30 && (
+          <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', borderTop: '1px solid var(--border)' }}>
+            Exibindo 30 de {filtradas.length} ofertas. Use os filtros para refinar.
+          </div>
+        )}
+        {filtradas.length === 0 && (
+          <div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Nenhuma oferta corresponde aos filtros aplicados.
+          </div>
+        )}
+      </div>
+
+      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '12px', textAlign: 'right' }}>
+        Fontes: CVM Resolução 160 (estrutura) · B3 D-1 (cotação) · Disclaimer regulatório no relatório.
+      </p>
+    </div>
+  );
+}
+
+const selectStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '10px',
+  background: 'var(--background)',
+  color: 'var(--text-primary)',
+  border: '1px solid var(--border)',
+  borderRadius: '6px',
+};
+
+function KpiCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+      <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>{label}</div>
+      <div style={{ fontSize: '28px', color: accent || 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{value}</div>
+    </div>
+  );
+}
+
+function tipoPill(tipo: string): React.CSSProperties {
+  const map: Record<string, [string, string]> = {
+    IPO: ['rgba(173, 198, 255, 0.12)', 'var(--primary-light)'],
+    'Follow-on': ['rgba(78, 222, 163, 0.12)', 'var(--success)'],
+    'Re-IPO': ['rgba(245, 158, 11, 0.12)', 'var(--warning)'],
+    'Listagem BDR': ['rgba(168, 85, 247, 0.12)', '#c084fc'],
+  };
+  const [bg, color] = map[tipo] || ['rgba(255,255,255,0.05)', 'var(--text-secondary)'];
+  return {
+    padding: '4px 10px',
+    borderRadius: '9999px',
+    fontSize: '11px',
+    fontWeight: 600,
+    background: bg,
+    color,
+  };
+}
+
+function statusPill(status: string): React.CSSProperties {
+  const isAtivo = status === 'Em distribuição';
+  const isBook = status.includes('Bookbuilding') || status.includes('análise');
+  const bg = isAtivo
+    ? 'rgba(78, 222, 163, 0.12)'
+    : isBook
+    ? 'rgba(245, 158, 11, 0.12)'
+    : 'rgba(148, 163, 184, 0.12)';
+  const color = isAtivo
+    ? 'var(--success)'
+    : isBook
+    ? 'var(--warning)'
+    : 'var(--text-muted)';
+  return {
+    padding: '4px 10px',
+    borderRadius: '9999px',
+    fontSize: '11px',
+    fontWeight: 600,
+    background: bg,
+    color,
+  };
+}

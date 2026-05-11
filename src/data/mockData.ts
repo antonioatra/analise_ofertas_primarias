@@ -462,6 +462,258 @@ export function gerar_xai_drivers(taxa_final: number): XAIDriver[] {
   ];
 }
 
+// ============================================================
+// RENDA VARIÁVEL (escopo TAPI: "renda fixa e renda variável")
+// ============================================================
+
+export type TipoOfertaRV = 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR';
+export type TipoValorMobiliarioRV = 'Ações' | 'BDR' | 'UNIT';
+
+export interface OfertaRV {
+  id: string;
+  emissor: string;
+  cnpj: string | null;
+  ticker: string | null;
+  tipo_valor_mobiliario: TipoValorMobiliarioRV;
+  tipo_oferta: TipoOfertaRV;
+  setor: string | null;
+  coordenador_lider: string | null;
+  numero_acoes_ofertadas: number | null;
+  preco_minimo: number | null;
+  preco_maximo: number | null;
+  preco_definido: number | null;
+  valor_total_ofertado: number | null;
+  valor_minimo_aplicacao: number | null;
+  data_inicio: string | null;
+  data_fim: string | null;
+  data_liquidacao: string | null;
+  status: string;
+  cotacao_atual: number | null;
+  delta_24h_pct: number | null;
+  volume_dia: number | null;
+  market_cap: number | null;
+  minima_dia: number | null;
+  maxima_dia: number | null;
+  listada: boolean;
+  fonte: 'cvm_real' | 'mock';
+}
+
+export function gerar_ofertas_rv(): OfertaRV[] {
+  return [
+    {
+      id: 'RV-001',
+      emissor: 'CSN Mineração S.A.',
+      cnpj: '08.902.291/0001-15',
+      ticker: 'CMIN3',
+      tipo_valor_mobiliario: 'Ações',
+      tipo_oferta: 'Follow-on',
+      setor: 'Mineração',
+      coordenador_lider: 'BTG Pactual',
+      numero_acoes_ofertadas: 250_000_000,
+      preco_minimo: 5.20,
+      preco_maximo: 6.40,
+      preco_definido: null,
+      valor_total_ofertado: 1_450_000_000,
+      valor_minimo_aplicacao: 1000,
+      data_inicio: dataIsoFutura(-3),
+      data_fim: dataIsoFutura(7),
+      data_liquidacao: dataIsoFutura(11),
+      status: 'Em distribuição',
+      cotacao_atual: 5.78,
+      delta_24h_pct: 1.4,
+      volume_dia: 18_420_000,
+      market_cap: 31_500_000_000,
+      minima_dia: 5.65,
+      maxima_dia: 5.84,
+      listada: true,
+      fonte: 'mock',
+    },
+    {
+      id: 'RV-002',
+      emissor: 'Raízen Energia S.A.',
+      cnpj: '08.070.508/0001-78',
+      ticker: 'RAIZ4',
+      tipo_valor_mobiliario: 'Ações',
+      tipo_oferta: 'Follow-on',
+      setor: 'Energia (Bioenergia)',
+      coordenador_lider: 'Itaú BBA',
+      numero_acoes_ofertadas: 180_000_000,
+      preco_minimo: 2.40,
+      preco_maximo: 3.10,
+      preco_definido: 2.85,
+      valor_total_ofertado: 513_000_000,
+      valor_minimo_aplicacao: 3000,
+      data_inicio: dataIsoFutura(-5),
+      data_fim: dataIsoFutura(2),
+      data_liquidacao: dataIsoFutura(6),
+      status: 'Em distribuição',
+      cotacao_atual: 2.91,
+      delta_24h_pct: -0.7,
+      volume_dia: 12_300_000,
+      market_cap: 9_800_000_000,
+      minima_dia: 2.86,
+      maxima_dia: 2.95,
+      listada: true,
+      fonte: 'mock',
+    },
+    {
+      id: 'RV-003',
+      emissor: 'Hapvida Participações',
+      cnpj: '05.197.443/0001-38',
+      ticker: 'HAPV3',
+      tipo_valor_mobiliario: 'Ações',
+      tipo_oferta: 'Follow-on',
+      setor: 'Saúde',
+      coordenador_lider: 'XP Investimentos',
+      numero_acoes_ofertadas: 320_000_000,
+      preco_minimo: 3.10,
+      preco_maximo: 3.80,
+      preco_definido: null,
+      valor_total_ofertado: 1_104_000_000,
+      valor_minimo_aplicacao: 1000,
+      data_inicio: dataIsoFutura(0),
+      data_fim: dataIsoFutura(10),
+      data_liquidacao: dataIsoFutura(14),
+      status: 'Em distribuição',
+      cotacao_atual: 3.52,
+      delta_24h_pct: 0.3,
+      volume_dia: 45_700_000,
+      market_cap: 24_200_000_000,
+      minima_dia: 3.48,
+      maxima_dia: 3.59,
+      listada: true,
+      fonte: 'mock',
+    },
+    {
+      id: 'RV-004',
+      emissor: 'Cosan Logística S.A.',
+      cnpj: '17.346.997/0001-39',
+      ticker: null,
+      tipo_valor_mobiliario: 'Ações',
+      tipo_oferta: 'IPO',
+      setor: 'Logística',
+      coordenador_lider: 'BTG Pactual',
+      numero_acoes_ofertadas: 100_000_000,
+      preco_minimo: 18.00,
+      preco_maximo: 23.00,
+      preco_definido: null,
+      valor_total_ofertado: 2_050_000_000,
+      valor_minimo_aplicacao: 5000,
+      data_inicio: dataIsoFutura(2),
+      data_fim: dataIsoFutura(12),
+      data_liquidacao: dataIsoFutura(16),
+      status: 'Em análise (Bookbuilding)',
+      cotacao_atual: null,
+      delta_24h_pct: null,
+      volume_dia: null,
+      market_cap: null,
+      minima_dia: null,
+      maxima_dia: null,
+      listada: false,
+      fonte: 'mock',
+    },
+    {
+      id: 'RV-005',
+      emissor: 'Rede D\'Or São Luiz',
+      cnpj: '06.047.087/0001-39',
+      ticker: 'RDOR3',
+      tipo_valor_mobiliario: 'Ações',
+      tipo_oferta: 'Follow-on',
+      setor: 'Saúde',
+      coordenador_lider: 'Bradesco BBI',
+      numero_acoes_ofertadas: 80_000_000,
+      preco_minimo: 28.00,
+      preco_maximo: 32.00,
+      preco_definido: 30.00,
+      valor_total_ofertado: 2_400_000_000,
+      valor_minimo_aplicacao: 1000,
+      data_inicio: dataIsoFutura(-7),
+      data_fim: dataIsoFutura(-1),
+      data_liquidacao: dataIsoFutura(3),
+      status: 'Encerrada',
+      cotacao_atual: 30.45,
+      delta_24h_pct: 1.5,
+      volume_dia: 8_900_000,
+      market_cap: 67_000_000_000,
+      minima_dia: 30.10,
+      maxima_dia: 30.78,
+      listada: true,
+      fonte: 'mock',
+    },
+    {
+      id: 'RV-006',
+      emissor: 'NuBank Holdings (BDR)',
+      cnpj: '18.236.120/0001-58',
+      ticker: 'NUBR33',
+      tipo_valor_mobiliario: 'BDR',
+      tipo_oferta: 'Listagem BDR',
+      setor: 'Serviços Financeiros',
+      coordenador_lider: 'BTG Pactual',
+      numero_acoes_ofertadas: 50_000_000,
+      preco_minimo: 7.50,
+      preco_maximo: 9.20,
+      preco_definido: null,
+      valor_total_ofertado: 420_000_000,
+      valor_minimo_aplicacao: 1000,
+      data_inicio: dataIsoFutura(-1),
+      data_fim: dataIsoFutura(8),
+      data_liquidacao: dataIsoFutura(12),
+      status: 'Em distribuição',
+      cotacao_atual: 8.40,
+      delta_24h_pct: 2.1,
+      volume_dia: 32_000_000,
+      market_cap: 39_500_000_000,
+      minima_dia: 8.22,
+      maxima_dia: 8.51,
+      listada: true,
+      fonte: 'mock',
+    },
+  ];
+}
+
+// ============================================================
+// RELATÓRIO ANALÍTICO (TAPI: "relatórios analíticos com suporte
+// quantitativo e interpretativo")
+// ============================================================
+
+export interface FiltrosRelatorio {
+  tipo_oferta?: string[];
+  distribuidor?: string[];
+  indexador?: string;
+  incluir_rv?: boolean;
+  incluir_rf?: boolean;
+}
+
+export interface FonteUtilizada {
+  nome: string;
+  url: string;
+  descricao: string;
+  data_coleta: string;
+}
+
+export interface RelatorioAnalitico {
+  id: string;
+  gerado_em: string;
+  filtros: FiltrosRelatorio;
+  termometro: CenarioMacro['termometro'];
+  eventos_proximos: EventoMacro[];
+  top_ofertas_rf: Oferta[];
+  top_ofertas_rv: OfertaRV[];
+  anomalias: Anomalia[];
+  noticias_destaque: Array<{
+    titulo: string;
+    fonte: string;
+    publicada_em: string;
+    url: string;
+    resumo: string;
+    emissores_match: string[];
+  }>;
+  sintese_executiva: string;
+  sintese_fonte: 'ollama' | 'deterministico';
+  fontes_utilizadas: FonteUtilizada[];
+  disclaimer: string;
+}
+
 export function gerar_historico_oferta(taxa_atual: number, meses: number = 12) {
   const dados = [];
   let taxa = taxa_atual;
