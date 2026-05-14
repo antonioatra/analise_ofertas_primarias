@@ -270,18 +270,44 @@ Prêmio sobre secundário: {premio_bps} bps
 def get_xai(oferta_id: str, request: Request):
     """Decomposição waterfall + síntese textual + histórico 12m.
 
-    Síntese textual vem do Ollama (wrapper `backend.ml.llm_client`).
-    Drivers e histórico vêm de math local sobre dados reais — nunca do LLM
-    (política v4 10/05: LLM só interpreta, nunca produz valores).
+    Drivers numéricos vêm de `xai_explainer.explain_oferta_rf_com_sentiment`:
+    curva DI base (BCB), prêmio prazo, prêmio crédito por rating,
+    sentiment 30d agregado das notícias do emissor (best-effort via
+    Ollama, omitido se ausente) e residual emissor-específico.
+    Política v4: nenhum valor numérico vem do LLM.
 
-    Modo normal: 503 se Ollama indisponível.
-    Modo demo: cai para `gerar_sintetica_llm()` (template determinístico)
+    Síntese textual (campo `sintetica_llm`) é o output livre do Ollama.
+
+    Modo normal: 503 se BCB **ou** Ollama indisponível (macro real
+    é insumo dos drivers; síntese livre exige LLM).
+    Modo demo: cai para drivers do `mock_data` + síntese determinística
     com `fonte_sintese="mock_demo"`.
     """
     from backend.ml.llm_client import OllamaUnavailable, generate as llm_generate
+    from backend.ml.xai_explainer import explain_oferta_rf_com_sentiment
 
     oferta = _achar_oferta(oferta_id)
     demo = is_demo_mode(request)
+
+    snap = fetch_macro_snapshot()
+    if snap is None and not demo:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "BCB SGS indisponível — drivers do XAI requerem curva DI real",
+                "fonte_indisponivel": "bcb",
+                "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+            },
+        )
+
+    if snap is not None:
+        drivers = explain_oferta_rf_com_sentiment(
+            oferta,
+            cdi_anual=snap.cdi_anualizado,
+            ipca_anual=snap.ipca_12m,
+        )
+    else:
+        drivers = gerar_xai_drivers(oferta.taxa)
 
     prompt = PROMPT_SINTESE_RAIOX.format(
         emissor=oferta.emissor,
@@ -314,7 +340,7 @@ def get_xai(oferta_id: str, request: Request):
     return XAIResponse(
         oferta_id=oferta.id,
         sintetica_llm=sintetica,
-        drivers=gerar_xai_drivers(oferta.taxa),
+        drivers=drivers,
         historico_12m=gerar_historico_oferta_stub(oferta.taxa, meses=12),
         fonte_sintese=fonte,
     )
@@ -478,7 +504,7 @@ def get_noticias(
     """
     noticias = fetch_noticias(emissor=emissor, apenas_com_match=apenas_com_match, limit=limit)
     if com_sentiment and noticias:
-        from backend.ml.sentiment import enriquecer_noticias
+        from backend.ml.sentiment_analyzer import enriquecer_noticias
         noticias = enriquecer_noticias(noticias)
     return NoticiasResponse(noticias=noticias, total=len(noticias), fontes=fontes_disponiveis())
 

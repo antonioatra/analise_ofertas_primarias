@@ -1,4 +1,4 @@
-"""Testes do enricher de sentiment (`backend.ml.sentiment`).
+"""Testes do enricher de sentiment (`backend.ml.sentiment_analyzer`).
 
 Estratégia: monkeypatch `score_sentiment` por funções controladas;
 cache LRU é resetado em cada teste.
@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import pytest
 
 from backend.core.models import Noticia
-from backend.ml import sentiment as sent_mod
+from backend.ml import sentiment_analyzer as sent_mod
 from backend.ml.llm_client import OllamaUnavailable
 
 
