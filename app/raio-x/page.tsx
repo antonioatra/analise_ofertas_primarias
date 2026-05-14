@@ -11,7 +11,9 @@ import {
   Oferta
 } from '@/src/data/mockData';
 import { ScoreGauge } from '@/src/components/Ui';
-import { fetchOferta, fetchScreener, fetchXAI } from '@/src/lib/api';
+import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { fetchOferta, fetchScreener, fetchXAI, isAbortError } from '@/src/lib/api';
+import { getDemoMode } from '@/src/lib/demoMode';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, LineChart, Line } from 'recharts';
 
 export default function RaioXPage() {
@@ -22,44 +24,53 @@ export default function RaioXPage() {
   const [sintetica, setSintetica] = useState('');
   const [xaiDrivers, setXaiDrivers] = useState<any[]>([]);
   const [historico, setHistorico] = useState<any[]>([]);
+  const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
     (async () => {
-      // 1) Tenta API: ID da query string OR primeira oferta Quente do screener
-      let alvoId = idParam;
-      if (!alvoId) {
-        const lista = await fetchScreener({ limit: 50 }, ctrl.signal);
-        const quenteApi = lista?.find((o) => o.veredito === 'Quente') || lista?.[0];
-        alvoId = quenteApi?.id ?? null;
-      }
-
-      if (alvoId) {
+      try {
+        let alvoId = idParam;
+        if (!alvoId) {
+          const lista = await fetchScreener({ limit: 50 }, ctrl.signal);
+          const quenteApi = lista.find((o) => o.veredito === 'Quente') || lista[0];
+          alvoId = quenteApi?.id ?? null;
+        }
+        if (!alvoId) {
+          setErro({ mensagem: 'Nenhuma oferta disponível para análise.' });
+          return;
+        }
         const [oApi, xApi] = await Promise.all([
           fetchOferta(alvoId, ctrl.signal),
           fetchXAI(alvoId, ctrl.signal),
         ]);
-        if (oApi && xApi) {
-          setOferta(oApi);
-          setSintetica(xApi.sintetica_llm);
-          setXaiDrivers(xApi.drivers);
-          setHistorico(xApi.historico_12m);
-          return;
+        setOferta(oApi);
+        setSintetica(xApi.sintetica_llm);
+        setXaiDrivers(xApi.drivers);
+        setHistorico(xApi.historico_12m);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setErro(propsDoErro(err));
+        if (getDemoMode()) {
+          const todasOfertas = gerar_ofertas_mercado();
+          const quente = todasOfertas.find((o) => o.veredito === 'Quente') || todasOfertas[0];
+          setOferta(quente);
+          setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
+          setXaiDrivers(gerar_xai_drivers(quente.taxa));
+          setHistorico(gerar_historico_oferta(quente.taxa, 12));
         }
       }
-
-      // 2) Fallback offline → mock TS
-      const todasOfertas = gerar_ofertas_mercado();
-      const quente = todasOfertas.find((o) => o.veredito === 'Quente') || todasOfertas[0];
-      setOferta(quente);
-      setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
-      setXaiDrivers(gerar_xai_drivers(quente.taxa));
-      setHistorico(gerar_historico_oferta(quente.taxa, 12));
     })();
     return () => ctrl.abort();
   }, [idParam]);
 
-  if (!oferta) return <div style={{ padding: '40px' }}>Carregando motor XAI...</div>;
+  if (!oferta) {
+    return (
+      <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>
+        {erro ? <ErroFonte {...erro} /> : <div style={{ padding: '40px' }}>Carregando motor XAI...</div>}
+      </div>
+    );
+  }
 
   // Formatação para gráfico Waterfall simples via BarChart manipulado
   const baseValue = 11.20; // do mockData
@@ -111,6 +122,8 @@ export default function RaioXPage() {
         Raio-X da Oferta (XAI)
       </h1>
       <p style={{ marginBottom: '32px' }}>Análise profunda de precificação por Inteligência Artificial Explicável (Explainable AI)</p>
+
+      {erro && <ErroFonte {...erro} />}
 
       {/* Oferta Info Bar */}
       <div style={{ 

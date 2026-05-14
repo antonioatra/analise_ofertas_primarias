@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import React from 'react';
 import { Sidebar } from '@/src/components/Sidebar';
+import { SeloDemo } from '@/src/components/SeloDemo';
 
 export const metadata: Metadata = {
   title: "Radar de Decisões de Mercado",
@@ -20,8 +21,11 @@ export default function RootLayout({
           <Sidebar />
 
           {/* Main Content */}
-          <main style={{ flex: 1, padding: '40px', overflowY: 'auto' }}>
-            {children}
+          <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
+            <SeloDemo />
+            <div style={{ padding: '40px', flex: 1 }}>
+              {children}
+            </div>
           </main>
         </div>
       </body>

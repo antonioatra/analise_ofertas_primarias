@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { MessageSquare, Zap, Send } from 'lucide-react';
-import { postChat } from '@/src/lib/api';
+import { postChat, ApiError, isAbortError } from '@/src/lib/api';
 
 interface Mensagem {
   role: 'user' | 'assistant';
@@ -28,9 +28,22 @@ export default function CopilotoPage() {
     setInput('');
     setPensando(true);
 
-    const resposta = await postChat(pergunta);
-    const conteudo = resposta?.response
-      ?? '[API offline] Não consegui falar com o agente LangGraph. Verifique se o backend está rodando em http://localhost:8000.';
+    let conteudo: string;
+    try {
+      const resposta = await postChat(pergunta);
+      conteudo = resposta.response;
+    } catch (err) {
+      if (isAbortError(err)) {
+        setPensando(false);
+        return;
+      }
+      if (err instanceof ApiError) {
+        const fonte = err.fonteIndisponivel ? ` (${err.fonteIndisponivel})` : '';
+        conteudo = `⚠️ ${err.message}${fonte}${err.dica ? `\n\n${err.dica}` : ''}`;
+      } else {
+        conteudo = `⚠️ Falha inesperada: ${(err as Error).message}`;
+      }
+    }
 
     setMessages((prev) => [...prev, { role: 'assistant', content: conteudo }]);
     setPensando(false);

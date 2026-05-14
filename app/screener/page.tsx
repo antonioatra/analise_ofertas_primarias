@@ -3,7 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
-import { fetchScreener } from '@/src/lib/api';
+import { fetchScreener, isAbortError } from '@/src/lib/api';
+import { getDemoMode } from '@/src/lib/demoMode';
+import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { Filter, AlertCircle, ArrowUpRight, CheckCircle2, GitCompare } from 'lucide-react';
 
 export default function ScreenerPage() {
@@ -11,7 +13,8 @@ export default function ScreenerPage() {
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [filtroProduto, setFiltroProduto] = useState('Todos');
   const [filtroRisco, setFiltroRisco] = useState('Todos');
-  const [fonte, setFonte] = useState<'api' | 'mock'>('mock');
+  const [fonte, setFonte] = useState<'api' | 'mock_demo'>('api');
+  const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
 
   function toggleSelecao(id: string) {
@@ -31,13 +34,17 @@ export default function ScreenerPage() {
   useEffect(() => {
     const ctrl = new AbortController();
     (async () => {
-      const real = await fetchScreener({ limit: 500 }, ctrl.signal);
-      if (real && real.length > 0) {
+      try {
+        const real = await fetchScreener({ limit: 500 }, ctrl.signal);
         setOfertas(real);
         setFonte('api');
-      } else {
-        setOfertas(gerar_ofertas_mercado());
-        setFonte('mock');
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setErro(propsDoErro(err));
+        if (getDemoMode()) {
+          setOfertas(gerar_ofertas_mercado());
+          setFonte('mock_demo');
+        }
       }
     })();
     return () => ctrl.abort();
@@ -71,9 +78,11 @@ export default function ScreenerPage() {
           fontSize: '11px',
           fontWeight: 600,
           letterSpacing: '0.04em'
-        }}>{fonte === 'api' ? '● API' : '○ MOCK'}</span>
+        }}>{fonte === 'api' ? '● API' : '○ DEMO MOCK'}</span>
       </div>
       <p style={{ marginBottom: '24px' }}>Agente de ofertas primárias — filtros cruzados, lastro e janela de reserva</p>
+
+      {erro && <ErroFonte {...erro} />}
 
       {/* KPI Row */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>

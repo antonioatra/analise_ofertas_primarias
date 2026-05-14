@@ -4,7 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight } from 'lucide-react';
-import { fetchCompare, fetchOferta } from '@/src/lib/api';
+import { fetchCompare, fetchOferta, isAbortError } from '@/src/lib/api';
+import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import type { ComparacaoOfertas, Oferta } from '@/src/data/mockData';
 
 const COR = {
@@ -34,6 +35,7 @@ export default function ComparePage() {
   const [a, setA] = useState<Oferta | null>(null);
   const [b, setB] = useState<Oferta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [erroFonte, setErroFonte] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
     if (!idA || !idB) {
@@ -46,18 +48,19 @@ export default function ComparePage() {
     }
     const ctrl = new AbortController();
     (async () => {
-      const [c, oa, ob] = await Promise.all([
-        fetchCompare(idA, idB, ctrl.signal),
-        fetchOferta(idA, ctrl.signal),
-        fetchOferta(idB, ctrl.signal),
-      ]);
-      if (!c || !oa || !ob) {
-        setErro('Não foi possível carregar uma das ofertas. Verifique os IDs.');
-        return;
+      try {
+        const [c, oa, ob] = await Promise.all([
+          fetchCompare(idA, idB, ctrl.signal),
+          fetchOferta(idA, ctrl.signal),
+          fetchOferta(idB, ctrl.signal),
+        ]);
+        setComp(c);
+        setA(oa);
+        setB(ob);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setErroFonte(propsDoErro(err));
       }
-      setComp(c);
-      setA(oa);
-      setB(ob);
     })();
     return () => ctrl.abort();
   }, [idA, idB]);
@@ -78,7 +81,16 @@ export default function ComparePage() {
     );
   }
 
-  if (!comp || !a || !b) return <div style={{ padding: '40px' }}>Carregando comparação…</div>;
+  if (!comp || !a || !b) {
+    return (
+      <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>
+        <Link href="/screener" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px' }}>
+          <ArrowLeft size={16} /> Voltar para o Screener
+        </Link>
+        {erroFonte ? <ErroFonte {...erroFonte} /> : <div style={{ padding: '40px' }}>Carregando comparação…</div>}
+      </div>
+    );
+  }
 
   const vencedor = comp.vencedor_geral;
   const aVence = vencedor === 'A';

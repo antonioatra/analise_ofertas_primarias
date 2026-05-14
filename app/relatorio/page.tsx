@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { FileText, Printer, RefreshCw } from 'lucide-react';
 import type { RelatorioAnalitico } from '@/src/data/mockData';
-import { fetchRelatorio } from '@/src/lib/api';
+import { fetchRelatorio, isAbortError } from '@/src/lib/api';
+import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 
 const TIPOS_RF = [
   'Debênture', 'Debênture Incentivada', 'CRI', 'CRA',
@@ -42,7 +43,7 @@ function fmtDataHora(iso: string): string {
 export default function RelatorioPage() {
   const [relatorio, setRelatorio] = useState<RelatorioAnalitico | null>(null);
   const [loading, setLoading] = useState(true);
-  const [erro, setErro] = useState<string | null>(null);
+  const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [tipoSel, setTipoSel] = useState<string[]>([]);
   const [distSel, setDistSel] = useState<string[]>([]);
   const [incluirRV, setIncluirRV] = useState(true);
@@ -51,31 +52,31 @@ export default function RelatorioPage() {
   const carregar = React.useCallback(async () => {
     setLoading(true);
     setErro(null);
-    const r = await fetchRelatorio({
-      tipo: tipoSel.length ? tipoSel : undefined,
-      distribuidor: distSel.length ? distSel : undefined,
-      incluir_rv: incluirRV,
-      incluir_rf: incluirRF,
-    });
-    if (r) {
+    try {
+      const r = await fetchRelatorio({
+        tipo: tipoSel.length ? tipoSel : undefined,
+        distribuidor: distSel.length ? distSel : undefined,
+        incluir_rv: incluirRV,
+        incluir_rf: incluirRF,
+      });
       setRelatorio(r);
-    } else {
-      setErro('Não foi possível gerar o relatório. Verifique se o backend está em http://localhost:8000 e tente novamente.');
+    } catch (err) {
+      if (!isAbortError(err)) setErro(propsDoErro(err));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [tipoSel, distSel, incluirRV, incluirRF]);
 
   useEffect(() => {
     const ctrl = new AbortController();
     (async () => {
-      const r = await fetchRelatorio({}, ctrl.signal);
-      if (!ctrl.signal.aborted) {
-        if (r) {
-          setRelatorio(r);
-        } else {
-          setErro('Não foi possível gerar o relatório. Verifique se o backend está em http://localhost:8000.');
-        }
-        setLoading(false);
+      try {
+        const r = await fetchRelatorio({}, ctrl.signal);
+        if (!ctrl.signal.aborted) setRelatorio(r);
+      } catch (err) {
+        if (!isAbortError(err) && !ctrl.signal.aborted) setErro(propsDoErro(err));
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     })();
     return () => ctrl.abort();
@@ -174,17 +175,7 @@ export default function RelatorioPage() {
       )}
 
       {erro && !loading && (
-        <div style={{
-          ...cardStyle,
-          borderLeft: '3px solid var(--danger)',
-          background: 'rgba(239, 68, 68, 0.06)',
-        }}>
-          <strong style={{ color: 'var(--danger)' }}>Erro ao gerar relatório</strong>
-          <p style={{ marginTop: '8px', fontSize: '13px' }}>{erro}</p>
-          <button onClick={carregar} style={{ ...btnPrimary, marginTop: '12px' }}>
-            Tentar novamente
-          </button>
-        </div>
+        <ErroFonte {...erro} onRetry={carregar} />
       )}
 
       {relatorio && (

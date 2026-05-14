@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { SeloDemoToggle } from '@/src/components/SeloDemo';
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -94,6 +95,7 @@ export function Sidebar() {
           <div>🧠 Motor XAI: Ativo</div>
           <div style={{ marginTop: '8px', color: 'var(--success)' }}>● Conectado</div>
         </div>
+        <SeloDemoToggle />
       </div>
     </aside>
   );

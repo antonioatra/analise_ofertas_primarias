@@ -1,4 +1,11 @@
-// Cliente da API FastAPI — tipado, com fallback gracioso pra mock se offline.
+// Cliente da API FastAPI — tipado.
+//
+// Política sem-mock-silencioso (v4 — 10/05/2026):
+// - 503 e falhas de rede lançam `ApiError` em vez de devolver `null`.
+//   Cada página decide como reagir (banner ErroFonte + fallback parcial / mock demo).
+// - AbortError é silencioso: a página mudou; quem cancelou sabe descartar.
+// - Modo demo: quando `getDemoMode()` é true, todo fetch carrega header
+//   `X-Demo-Mode: 1` e o backend libera fallback para `mock_data.py`.
 
 import type {
   CenarioMacro,
@@ -8,8 +15,23 @@ import type {
   RelatorioAnalitico,
   XAIDriver,
 } from '@/src/data/mockData';
+import { getDemoMode } from '@/src/lib/demoMode';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+export class ApiError extends Error {
+  status: number;
+  fonteIndisponivel?: string;
+  dica?: string;
+
+  constructor(opts: { status: number; mensagem: string; fonteIndisponivel?: string; dica?: string }) {
+    super(opts.mensagem);
+    this.name = 'ApiError';
+    this.status = opts.status;
+    this.fonteIndisponivel = opts.fonteIndisponivel;
+    this.dica = opts.dica;
+  }
+}
 
 export interface InsightsResponse {
   cenario: CenarioMacro;
@@ -19,7 +41,7 @@ export interface InsightsResponse {
     '30d_atras': number;
     '90d_atras': number;
   }>;
-  fonte_macro: 'bcb_real' | 'mock';
+  fonte_macro: 'bcb_real' | 'mock' | 'mock_demo';
 }
 
 export interface XAIResponse {
@@ -53,36 +75,74 @@ export interface ScreenerFilters {
   limit?: number;
 }
 
-async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T | null> {
-  try {
-    const res = await fetch(`${API_BASE}${path}`, { signal, cache: 'no-store' });
-    if (!res.ok) {
-      console.warn(`API ${path} retornou ${res.status}`);
-      return null;
-    }
-    return (await res.json()) as T;
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') return null;
-    console.warn(`API ${path} falhou:`, err);
-    return null;
-  }
+function demoHeaders(): HeadersInit {
+  return getDemoMode() ? { 'X-Demo-Mode': '1' } : {};
 }
 
-async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T | null> {
+async function parseError(res: Response, path: string): Promise<ApiError> {
+  let detail: unknown = null;
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
+    detail = await res.json();
+  } catch {
+    /* corpo não-JSON; segue só com status */
+  }
+  // FastAPI HTTPException(detail={...}) embrulha no campo `detail`.
+  const d =
+    detail && typeof detail === 'object' && 'detail' in detail
+      ? (detail as { detail: unknown }).detail
+      : detail;
+  if (d && typeof d === 'object') {
+    const obj = d as Record<string, unknown>;
+    return new ApiError({
+      status: res.status,
+      mensagem: typeof obj.erro === 'string' ? obj.erro : `API ${path} retornou ${res.status}`,
+      fonteIndisponivel: typeof obj.fonte_indisponivel === 'string' ? obj.fonte_indisponivel : undefined,
+      dica: typeof obj.dica === 'string' ? obj.dica : undefined,
+    });
+  }
+  return new ApiError({
+    status: res.status,
+    mensagem: typeof d === 'string' ? d : `API ${path} retornou ${res.status}`,
+  });
+}
+
+async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { signal, cache: 'no-store', headers: demoHeaders() });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiError({
+      status: 0,
+      mensagem: `Falha de rede ao chamar ${path}: ${(err as Error).message}`,
+      fonteIndisponivel: 'api',
+      dica: 'O backend FastAPI está rodando? (npm run dev:backend)',
+    });
+  }
+  if (!res.ok) throw await parseError(res, path);
+  return (await res.json()) as T;
+}
+
+async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...demoHeaders() },
       body: JSON.stringify(body),
       signal,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
   } catch (err) {
-    if ((err as Error).name === 'AbortError') return null;
-    console.warn(`API ${path} falhou:`, err);
-    return null;
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiError({
+      status: 0,
+      mensagem: `Falha de rede ao chamar ${path}: ${(err as Error).message}`,
+      fonteIndisponivel: 'api',
+      dica: 'O backend FastAPI está rodando? (npm run dev:backend)',
+    });
   }
+  if (!res.ok) throw await parseError(res, path);
+  return (await res.json()) as T;
 }
 
 // ============================================================
@@ -133,7 +193,7 @@ export const fetchCompare = (idA: string, idB: string, signal?: AbortSignal) =>
 export interface OfertasRVResponse {
   ofertas: OfertaRV[];
   total: number;
-  fonte: 'cvm_real' | 'mock';
+  fonte: 'cvm_real' | 'mock' | 'mock_demo';
 }
 
 export interface RVFilters {
@@ -173,4 +233,9 @@ export function fetchRelatorio(filters: RelatorioFilters = {}, signal?: AbortSig
   if (filters.incluir_rf != null) params.set('incluir_rf', String(filters.incluir_rf));
   const qs = params.toString();
   return apiGet<RelatorioAnalitico>(`/api/v1/relatorio${qs ? `?${qs}` : ''}`, signal);
+}
+
+// Helpers para páginas
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
 }

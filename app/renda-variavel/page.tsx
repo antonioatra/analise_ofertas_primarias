@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { TrendingUp, Search } from 'lucide-react';
 import { gerar_ofertas_rv, OfertaRV } from '@/src/data/mockData';
-import { fetchOfertasRV } from '@/src/lib/api';
+import { fetchOfertasRV, isAbortError } from '@/src/lib/api';
+import { getDemoMode } from '@/src/lib/demoMode';
+import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 
 const TIPOS: Array<'Todos' | 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR'> = [
   'Todos', 'IPO', 'Follow-on', 'Re-IPO', 'Listagem BDR',
@@ -30,21 +32,26 @@ function fmtMilhoes(n: number | null): string {
 
 export default function RendaVariavelPage() {
   const [ofertas, setOfertas] = useState<OfertaRV[]>([]);
-  const [fonte, setFonte] = useState<'cvm_real' | 'mock'>('mock');
+  const [fonte, setFonte] = useState<'cvm_real' | 'mock' | 'mock_demo'>('cvm_real');
   const [filtroTipo, setFiltroTipo] = useState<typeof TIPOS[number]>('Todos');
   const [filtroStatus, setFiltroStatus] = useState<string>('Todos');
   const [busca, setBusca] = useState('');
+  const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
     (async () => {
-      const real = await fetchOfertasRV({ limit: 50 }, ctrl.signal);
-      if (real && real.ofertas.length > 0) {
+      try {
+        const real = await fetchOfertasRV({ limit: 50 }, ctrl.signal);
         setOfertas(real.ofertas);
         setFonte(real.fonte);
-      } else {
-        setOfertas(gerar_ofertas_rv());
-        setFonte('mock');
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setErro(propsDoErro(err));
+        if (getDemoMode()) {
+          setOfertas(gerar_ofertas_rv());
+          setFonte('mock_demo');
+        }
       }
     })();
     return () => ctrl.abort();
@@ -80,12 +87,14 @@ export default function RendaVariavelPage() {
             letterSpacing: '0.04em',
           }}
         >
-          {fonte === 'cvm_real' ? '● CVM REAL' : '○ MOCK'}
+          {fonte === 'cvm_real' ? '● CVM REAL' : fonte === 'mock_demo' ? '○ DEMO MOCK' : '○ MOCK'}
         </span>
       </div>
       <p style={{ marginBottom: '24px' }}>
         IPOs, Follow-ons e listagens BDR — fonte estrutural CVM Resolução 160; cotação BRAPI
       </p>
+
+      {erro && <ErroFonte {...erro} />}
 
       {/* KPIs */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
