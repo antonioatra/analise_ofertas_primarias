@@ -89,7 +89,12 @@ def _impacto_sentiment(media: float) -> float:
     return -media * _SENTIMENT_MAX_PP
 
 
-def _signed_driver(fator: str, signed_pp: float, explicacao: str) -> XAIDriver:
+def _signed_driver(
+    fator: str,
+    signed_pp: float,
+    explicacao: str,
+    confianca: str | None = None,
+) -> XAIDriver:
     """Converte valor com sinal em XAIDriver (impacto absoluto + tipo)."""
     if signed_pp >= 0:
         return XAIDriver(
@@ -97,12 +102,14 @@ def _signed_driver(fator: str, signed_pp: float, explicacao: str) -> XAIDriver:
             impacto=round(signed_pp, 2),
             tipo="adicao",
             explicacao=explicacao,
+            confianca=confianca,  # type: ignore[arg-type]
         )
     return XAIDriver(
         fator=fator,
         impacto=round(-signed_pp, 2),
         tipo="subtracao",
         explicacao=explicacao,
+        confianca=confianca,  # type: ignore[arg-type]
     )
 
 
@@ -151,6 +158,7 @@ def explain_oferta_rf(
                 f"Taxa risk-free no vértice equivalente da curva DI futura "
                 f"({cdi_anual:.2f}% a.a., fonte BCB SGS)."
             ),
+            confianca="alta",  # D14 — fonte primária canônica
         ),
         _signed_driver(
             fator="Prêmio de prazo",
@@ -160,6 +168,7 @@ def explain_oferta_rf(
                 f"acima de {_PRAZO_BASE_MESES}m (+{_PRAZO_PP_POR_MES:.3f}pp/mês, "
                 f"cap {_PRAZO_CAP_PP:.1f}pp)."
             ),
+            confianca="media",  # heurística linear capada, não calibrada
         ),
         _signed_driver(
             fator=f"Prêmio de crédito ({oferta.rating})",
@@ -168,21 +177,26 @@ def explain_oferta_rf(
                 f"Spread tabelado para rating {oferta.rating}, calibrado "
                 "contra prêmios médios observados no mercado corporativo BR."
             ),
+            confianca="media",  # tabela calibrada, mas estática
         ),
     ]
 
     if sentiment is not None:
         direcao = "negativo" if sentiment.media < 0 else "positivo"
+        # D14 — confiança = f(n_noticias). N<5 → baixa (ruidoso); 5-9 → media; ≥10 → alta.
+        n = sentiment.n_noticias
+        conf_sent = "alta" if n >= 10 else ("media" if n >= 5 else "baixa")
         drivers.append(
             _signed_driver(
                 fator="Sentiment de mercado (30d)",
                 signed_pp=impacto_sent,
                 explicacao=(
-                    f"Média ponderada de {sentiment.n_noticias} notícia(s) "
+                    f"Média ponderada de {n} notícia(s) "
                     f"do emissor em {sentiment.periodo_dias}d (score {sentiment.media:+.2f}, "
                     f"{direcao}). Sentiment {direcao} "
                     f"{'amplia' if direcao == 'negativo' else 'reduz'} o prêmio exigido."
                 ),
+                confianca=conf_sent,
             )
         )
 
@@ -195,6 +209,7 @@ def explain_oferta_rf(
                 "condições da oferta primária e prêmio de escassez no canal "
                 "não capturados pelos drivers anteriores."
             ),
+            confianca="baixa",  # D14 — residual é por construção o que o modelo não explica
         )
     )
 

@@ -178,6 +178,19 @@ class XAIDriver(BaseModel):
     impacto: float
     tipo: TipoXAI
     explicacao: str | None = None
+    confianca: Literal["baixa", "media", "alta"] | None = None  # D14 — tag exibida ao lado do número
+
+
+class CoordenadorSindicato(BaseModel):
+    """Coordenador líder + demais membros do sindicato de distribuição.
+
+    Score derivado do volume agregado por CNPJ no R160 dos últimos 12m (IPO/FO)
+    ou 36m (FII). Decisão D12: degradação consciente via janela viva + cache 90d,
+    sem esticar conector para histórico amplo.
+    """
+    lider: str
+    cnpj_lider: str | None = None
+    demais: list[str] = Field(default_factory=list)
 
 
 class HistoricoTaxa(BaseModel):
@@ -231,6 +244,9 @@ class OfertaRV(BaseModel):
     tipo_oferta: TipoOfertaRV
     setor: str | None = None
     coordenador_lider: str | None = None
+    cnpj_coordenador_lider: str | None = None
+    demais_coordenadores: list[str] = Field(default_factory=list)
+    coordenadores: CoordenadorSindicato | None = None  # D14 — view agregada
 
     # Estrutura da oferta
     numero_acoes_ofertadas: float | None = None
@@ -239,6 +255,10 @@ class OfertaRV(BaseModel):
     preco_definido: float | None = None     # após bookbuilding
     valor_total_ofertado: float | None = None  # BRL
     valor_minimo_aplicacao: float | None = None
+
+    # Lock-up e diluição (preenchido se prospecto curado) — D13 IPO/FO scoring
+    lockup_meses: int | None = None
+    qtd_acoes_existentes: float | None = None  # capital social pré-oferta
 
     # Janela
     data_inicio: date | None = None
@@ -298,6 +318,9 @@ class Oferta(BaseModel):
     # Diferencial 2 — Primário ↔ Secundário
     taxa_secundario: float | None = None
     premio_bps: int | None = None
+
+    # D14 — Coordenador líder + sindicato (extraído do CVM R160, opcional)
+    coordenadores: CoordenadorSindicato | None = None
 
     valor_minimo: float = Field(ge=0)
 
@@ -359,3 +382,103 @@ class RelatorioAnalitico(BaseModel):
     # Rodapé
     fontes_utilizadas: list[FonteUtilizada]
     disclaimer: str
+
+
+# ============================================================
+# D13 — Scoring v2 (motor de detecção de desvios de precificação)
+# ============================================================
+
+TipoComparacao = Literal["rf", "rv", "fii_emissao"]
+ConfiancaScore = Literal["baixa", "media", "alta"]
+
+
+# CoordenadorSindicato definida acima (precede Oferta e OfertaRV — D14).
+
+
+class EmissaoFII(BaseModel):
+    """Emissão primária de cota de FII. Variante 'fii_emissao' do scoring.
+
+    Sem dataset CVM público para todos os campos — alguns (taxa_adm,
+    custos_estruturacao) vêm de curadoria de prospecto. O scoring respeita
+    `confianca: baixa` quando o dado é curado em vez de derivado de distribuição.
+    """
+    id: str
+    nome_fundo: str
+    ticker: str | None = None              # None na primeira emissão
+    gestora: str
+    cnpj_gestora: str | None = None
+    administrador: str | None = None
+
+    # Estrutura da emissão
+    volume_total: float | None = None       # BRL
+    preco_emissao: float | None = None
+    quantidade_cotas: float | None = None
+
+    # FII já listado emitindo nova série
+    vp_cota_atual: float | None = None
+    cotacao_atual: float | None = None
+    numero_emissao: int = 1                  # 1ª, 2ª, 3ª emissão, …
+
+    # Taxas e custos (do prospecto)
+    taxa_administracao_pct: float | None = None  # % a.a.
+    custo_estruturacao: float | None = None       # BRL absoluto
+    custo_distribuicao: float | None = None       # BRL absoluto
+
+    # Janela
+    data_inicio: date | None = None
+    data_fim: date | None = None
+    status: str = "Em distribuição"
+
+    fonte: Literal["cvm_real", "curado", "mock"] = "mock"
+
+
+class CriterioScore(BaseModel):
+    """Payload auditável de um critério de scoring.
+
+    Contrato fechado em D13 (manual_metricas_ofertas_primarias.md §1):
+    todo número que afeta decisão de investimento expõe valor + expressão +
+    fonte + janela + confiança. O popover "ver fonte" do D18 lê este payload.
+    """
+    criterio: str                                  # ex: "tamanho_normalizado"
+    valor: float | None                            # número cru (None se N/A)
+    expressao: str                                 # fórmula literal (LaTeX/texto)
+    fonte_url: str                                 # URL primária do dado
+    data_coleta: str                               # ISO timestamp
+    amostra: int                                   # N da distribuição usada
+    confianca: ConfiancaScore                      # baixa | media | alta
+
+    # Display + comparação A/B (mantém compat com CriterioComparacao na UI)
+    valor_display: str                             # formatado para tela
+    valor_oferta_a: str | None = None
+    valor_oferta_b: str | None = None
+    vencedor: VencedorCriterio = "n/a"
+    peso: float = Field(ge=0, le=1)
+    explicacao: str = ""                           # 1 frase do "porquê"
+    flag_curado: bool = False                      # True se valor veio de curadoria, não distribuição
+
+
+class AnomalyFlag(BaseModel):
+    """Flag de anomalia estatística — alimenta D13.5/D14.5.
+
+    Magnitude qualitativa derivada de |z|: 'moderada' (2 ≤ |z| < 3),
+    'forte' (3 ≤ |z| < 4), 'extrema' (|z| ≥ 4).
+    """
+    criterio: str                                  # ex: "residual_emissor", "spread_vs_tipo"
+    valor: float                                   # valor observado
+    z_score: float
+    magnitude: Literal["moderada", "forte", "extrema"]
+    confianca: ConfiancaScore
+    explicacao: str
+
+
+class ComparacaoScore(BaseModel):
+    """Output da camada 1 (scoring) — comparação A vs B com payload v2."""
+    oferta_a_id: str
+    oferta_b_id: str
+    tipo: TipoComparacao
+    criterios: list[CriterioScore]
+    score_a: float = Field(ge=0, le=100)
+    score_b: float = Field(ge=0, le=100)
+    vencedor_geral: VencedorCriterio
+    sintese: str
+    alerta_compatibilidade: str | None = None

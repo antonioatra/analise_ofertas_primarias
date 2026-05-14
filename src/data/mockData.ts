@@ -152,6 +152,15 @@ export interface Lastro {
   explicacao: string;
 }
 
+export type ConfiancaScore = 'baixa' | 'media' | 'alta';
+
+export interface CoordenadorSindicato {
+  // D14 — coordenador líder + demais membros do sindicato de distribuição
+  lider: string;
+  cnpj_lider: string | null;
+  demais: string[];
+}
+
 export interface Oferta {
   id: string;
   // Identidade
@@ -191,6 +200,9 @@ export interface Oferta {
   // Diferencial 2 — Primário ↔ Secundário
   taxa_secundario: number | null;
   premio_bps: number | null;      // > 0 = ágio na primária; < 0 = desconto
+
+  // D14 — Coordenador líder + sindicato (opcional, vem do CVM R160)
+  coordenadores?: CoordenadorSindicato | null;
 
   // Valor mínimo aplicado
   valor_minimo: number;
@@ -368,6 +380,11 @@ export function gerar_ofertas_mercado(): Oferta[] {
     lastro: null,
     taxa_secundario: 5.80,
     premio_bps: 40,
+    coordenadores: {
+      lider: 'BTG Pactual',
+      cnpj_lider: '30.306.294/0001-45',
+      demais: ['XP Investimentos', 'Itaú BBA', 'Bradesco BBI'],
+    },
     valor_minimo: 1000,
   };
 
@@ -426,6 +443,7 @@ export interface XAIDriver {
   impacto: number;
   tipo: 'base' | 'adicao' | 'subtracao';
   explicacao?: string;
+  confianca?: ConfiancaScore | null;  // D14 — tag exibida ao lado de cada número
 }
 
 export function gerar_xai_drivers(taxa_final: number): XAIDriver[] {

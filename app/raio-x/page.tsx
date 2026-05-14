@@ -2,19 +2,31 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { FileSearch, ArrowLeft, Info, CheckCircle2, TrendingUp } from 'lucide-react';
+import { FileSearch, ArrowLeft, Info, CheckCircle2, TrendingUp, Users } from 'lucide-react';
 import {
   gerar_ofertas_mercado,
   gerar_sintetica_llm,
   gerar_xai_drivers,
   gerar_historico_oferta,
-  Oferta
+  Oferta,
+  CoordenadorSindicato,
+  XAIDriver
 } from '@/src/data/mockData';
 import { ScoreGauge } from '@/src/components/Ui';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { SeloConfianca } from '@/src/components/SeloConfianca';
 import { fetchOferta, fetchScreener, fetchXAI, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, LineChart, Line } from 'recharts';
+
+// D14 — confiança agregada do waterfall = pior dos drivers (residual costuma puxar pra baixa).
+// Reflete o conservadorismo do D12: nenhum número derivado é mais confiável que sua âncora mais fraca.
+function menorConfianca(drivers: XAIDriver[]) {
+  const ordem: Record<string, number> = { baixa: 0, media: 1, alta: 2 };
+  const niveis = drivers.map((d) => d.confianca).filter((c): c is 'baixa' | 'media' | 'alta' => !!c);
+  if (niveis.length === 0) return null;
+  return niveis.reduce((min, c) => (ordem[c] < ordem[min] ? c : min), niveis[0]);
+}
 
 export default function RaioXPage() {
   const searchParams = useSearchParams();
@@ -22,7 +34,8 @@ export default function RaioXPage() {
 
   const [oferta, setOferta] = useState<Oferta | null>(null);
   const [sintetica, setSintetica] = useState('');
-  const [xaiDrivers, setXaiDrivers] = useState<any[]>([]);
+  const [xaiDrivers, setXaiDrivers] = useState<XAIDriver[]>([]);
+  const [coordenadores, setCoordenadores] = useState<CoordenadorSindicato | null>(null);
   const [historico, setHistorico] = useState<any[]>([]);
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
@@ -47,6 +60,7 @@ export default function RaioXPage() {
         setOferta(oApi);
         setSintetica(xApi.sintetica_llm);
         setXaiDrivers(xApi.drivers);
+        setCoordenadores(xApi.coordenadores ?? oApi.coordenadores ?? null);
         setHistorico(xApi.historico_12m);
       } catch (err) {
         if (isAbortError(err)) return;
@@ -57,6 +71,7 @@ export default function RaioXPage() {
           setOferta(quente);
           setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
           setXaiDrivers(gerar_xai_drivers(quente.taxa));
+          setCoordenadores(quente.coordenadores ?? null);
           setHistorico(gerar_historico_oferta(quente.taxa, 12));
         }
       }
@@ -75,35 +90,40 @@ export default function RaioXPage() {
   // Formatação para gráfico Waterfall simples via BarChart manipulado
   const baseValue = 11.20; // do mockData
   let currentVal = baseValue;
-  const waterfallData = xaiDrivers.map((driver, index) => {
+  const waterfallData = xaiDrivers.map((driver) => {
     if (driver.tipo === 'base') {
-      return { name: driver.fator, base: 0, val: driver.impacto, total: driver.impacto, color: '#0566d9' };
+      return { name: driver.fator, base: 0, val: driver.impacto, total: driver.impacto, color: '#0566d9', confianca: driver.confianca, explicacao: driver.explicacao };
     } else {
       const prevVal = currentVal;
       currentVal += (driver.tipo === 'adicao' ? driver.impacto : -driver.impacto);
       const isPositive = driver.tipo === 'adicao';
-      return { 
-        name: driver.fator, 
-        base: isPositive ? prevVal : currentVal, 
-        val: driver.impacto, 
-        total: currentVal, 
+      return {
+        name: driver.fator,
+        base: isPositive ? prevVal : currentVal,
+        val: driver.impacto,
+        total: currentVal,
         color: isPositive ? '#4edea3' : '#ffb4ab',
-        isPositive 
+        isPositive,
+        confianca: driver.confianca,
+        explicacao: driver.explicacao,
       };
     }
-  }).concat([{ name: 'Taxa Final', base: 0, val: currentVal, total: currentVal, color: '#d3e4fe' }]);
+  }).concat([{ name: 'Taxa Final', base: 0, val: currentVal, total: currentVal, color: '#d3e4fe', confianca: undefined, explicacao: undefined }]);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
-      const { val, color, isPositive, base } = payload[0].payload;
+      const { val, color, isPositive, base, confianca, explicacao } = payload[0].payload;
       return (
-        <div style={{ background: '#1b2b3f', padding: '12px', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#d3e4fe' }}>
-          <p style={{ fontWeight: 600, marginBottom: '8px' }}>{label}</p>
+        <div style={{ background: '#1b2b3f', padding: '12px', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#d3e4fe', maxWidth: 320 }}>
+          <p style={{ fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: 6 }}>
+            {label} {confianca && <SeloConfianca nivel={confianca} />}
+          </p>
           {base === 0 ? (
             <p>Valor Final: <strong style={{ color }}>{val.toFixed(2)}%</strong></p>
           ) : (
             <p>Impacto: <strong style={{ color }}>{isPositive ? '+' : '-'}{val.toFixed(2)}%</strong></p>
           )}
+          {explicacao && <p style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>{explicacao}</p>}
         </div>
       );
     }
@@ -146,10 +166,53 @@ export default function RaioXPage() {
         </div>
         
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>TAXA FINAL ESTIMADA</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
+            TAXA FINAL ESTIMADA
+            {/* D14 — confiança da decomposição = mínima entre os drivers (residual costuma ser 'baixa') */}
+            <SeloConfianca nivel={menorConfianca(xaiDrivers)} />
+          </div>
           <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>{oferta.taxa}{oferta.unidade}</div>
         </div>
       </div>
+
+      {/* D14 — Coordenador líder + sindicato */}
+      {coordenadores && (
+        <div style={{
+          background: 'var(--surface)', padding: '20px 24px', borderRadius: '12px',
+          border: '1px solid var(--border)', marginBottom: '32px',
+        }}>
+          <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '12px', letterSpacing: '0.05em' }}>
+            <Users size={16} style={{ marginRight: '8px', color: 'var(--primary-light)' }} />
+            COORDENADOR LÍDER + SINDICATO
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>LÍDER</div>
+              <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--primary-light)' }}>
+                {coordenadores.lider}
+              </div>
+              {coordenadores.cnpj_lider && (
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>CNPJ {coordenadores.cnpj_lider}</div>
+              )}
+            </div>
+            {coordenadores.demais.length > 0 && (
+              <div style={{ flex: 1, minWidth: 240 }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  DEMAIS DO SINDICATO ({coordenadores.demais.length})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {coordenadores.demais.map((nome) => (
+                    <span key={nome} style={{
+                      fontSize: '13px', padding: '4px 10px', borderRadius: '9999px',
+                      background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+                    }}>{nome}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '32px' }}>
         {/* Esquerda: Explicação */}
@@ -186,6 +249,28 @@ export default function RaioXPage() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+            </div>
+
+            {/* D14 — lista de drivers com selo de confiança ao lado de cada número */}
+            <div style={{ marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: '10px' }}>
+                DRIVERS — CONFIANÇA POR FATOR
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '6px 16px', alignItems: 'center', fontSize: '13px' }}>
+                {xaiDrivers.map((d) => {
+                  const sinal = d.tipo === 'subtracao' ? '−' : d.tipo === 'adicao' ? '+' : '';
+                  const cor = d.tipo === 'base' ? 'var(--primary-light)' : d.tipo === 'subtracao' ? '#ffb4ab' : '#4edea3';
+                  return (
+                    <React.Fragment key={d.fator}>
+                      <span style={{ color: 'var(--text-muted)' }}>{d.fator}</span>
+                      <span style={{ color: cor, fontFamily: "'Space Grotesk'", fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {sinal}{d.impacto.toFixed(2)}pp
+                      </span>
+                      <SeloConfianca nivel={d.confianca} />
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

@@ -49,6 +49,12 @@ export interface XAIResponse {
   sintetica_llm: string;
   drivers: XAIDriver[];
   historico_12m: Array<{ mes: string; taxa: number }>;
+  // D14 — coordenador líder + sindicato exibidos no Raio-X (opcional)
+  coordenadores?: {
+    lider: string;
+    cnpj_lider: string | null;
+    demais: string[];
+  } | null;
 }
 
 export interface PrimarioSecundarioResponse {

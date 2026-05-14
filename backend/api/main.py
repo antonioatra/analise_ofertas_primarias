@@ -40,6 +40,7 @@ from backend.core.mock_data import (
 from backend.core.models import (
     CenarioMacro,
     ComparacaoOfertas,
+    CoordenadorSindicato,
     Distribuidor,
     FiltrosRelatorio,
     FonteUtilizada,
@@ -246,6 +247,8 @@ class XAIResponse(BaseModel):
     drivers: list[XAIDriver]
     historico_12m: list[dict]
     fonte_sintese: Literal["ollama", "mock_demo"]
+    # D14 — coordenador líder + sindicato exibidos no Raio-X (None se ausente)
+    coordenadores: CoordenadorSindicato | None = None
 
 
 PROMPT_SINTESE_RAIOX = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
@@ -343,6 +346,7 @@ def get_xai(oferta_id: str, request: Request):
         drivers=drivers,
         historico_12m=gerar_historico_oferta_stub(oferta.taxa, meses=12),
         fonte_sintese=fonte,
+        coordenadores=oferta.coordenadores,
     )
 
 
