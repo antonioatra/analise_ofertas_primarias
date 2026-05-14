@@ -56,7 +56,7 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 | Política de fallback | ✅ Sem mock silencioso — falha exibida; modo demo opt-in via `DEMO_MODE` |
 | Pipeline pesado de prospecto (PDF→LLM) | ❌ Cortado — curadoria manual atende o prazo |
 | Nota de resposta ao `_docs/parecer_assessor_senior.md` | ✅ Adicionar nota datada (10/05) ao final do parecer com o que foi incorporado |
-| Critérios das variantes do comparator (IPO×IPO, EmissãoFII×EmissãoFII) | 🟡 **REVISAR** — os critérios da v1 (DY 12m, P/L vs setor) eram para listado e não se aplicam a oferta primária. Definir critérios em D12 antes de codar. |
+| Critérios das variantes do comparator (IPO×IPO, EmissãoFII×EmissãoFII) | ✅ **D12 fechou em 14/05** — critérios v2 inteiramente derivados de distribuições observáveis (sem tabela curada). 6 critérios para IPO/FO, 5 para Emissão FII. Pesos, fórmulas e fontes em [`manual_metricas_ofertas_primarias.md`](manual_metricas_ofertas_primarias.md). Reposicionamento estratégico: o projeto deixa de ser "comparador de ofertas" e passa a ser **motor auditável de detecção contextual de desvios de precificação em ofertas primárias** — combinando scoring estrutural + detection layer + contextualização IA. |
 
 ---
 
@@ -101,16 +101,69 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 - ✅ `backend/core/mock_data.py` — fixtures explícitas (não usadas como fallback).
 - ✅ `backend/core/models.py` — schemas Pydantic.
 
-### A refazer / estender
-- 🟡 `backend/core/comparator.py` — estender com variantes para ofertas primárias **após revisão de critérios** (item 0):
-  - **IPO/Follow-on × IPO/Follow-on**: tamanho da oferta, faixa de preço vs avaliação independente, qualidade do coordenador líder, dispersão prevista, lock-up, multiplicador de demanda esperado, hot-issue do setor, presença de cornerstone investors. (8 critérios, pesos a definir.)
-  - **EmissãoFII × EmissãoFII**: tamanho da emissão, segmento, gestora (track record), prêmio sobre P/VP atual, valor de cota emitida, custos de distribuição, prazo de subscrição, base de cotistas. (8 critérios, pesos a definir.)
-  - Refatorar API: `comparar_ofertas(a, b, tipo: Literal["rf","rv","fii_emissao"], ...)`.
+### A refazer / estender — Refactor em 3 camadas (D13/D13.5/D14.5)
+
+A v4 explicitou que `comparator.py` mistura conceitualmente "qualidade comparável" e "oportunidade/anomalia". Em D12 ficou decidido separar formalmente em três camadas + a camada existente de contextualização IA:
+
+| Camada | Arquivo | Pergunta respondida |
+|--------|---------|--------------------|
+| 1. Scoring estrutural | `core/scoring.py` (refactor de `comparator.py`) | "quão sólida e comparável é a oferta?" |
+| 2. Detection layer | `core/anomaly.py` (**novo**) | "esta oferta foge do esperado dadas as features observáveis?" |
+| 3. Composição/Oportunidade | `core/opportunity.py` (**novo**) | "isto vale atenção do assessor?" |
+| 4. Contextualização IA | `ml/xai_explainer.py` (já existe) | "por quê?" |
+
+#### Camada 1 — `core/scoring.py` (D13)
+
+Refactor de `comparator.py` com variantes para ofertas primárias. Critérios v2 **inteiramente derivados de distribuições observáveis** — sem tabela curada (decisão D12, ver [`manual_metricas_ofertas_primarias.md`](manual_metricas_ofertas_primarias.md)):
+
+- **IPO/Follow-on × IPO/Follow-on** (6 critérios): tamanho normalizado por percentil, score coordenador líder via volume YTD agregado por CNPJ (R160 12m), amplitude da faixa de preço, lock-up controladores, excess return histórico do setor (R_oferta(D+30) − R_setor(D+30); fallback Ibov), desconto vs tela / diluição (só Follow-on).
+- **EmissãoFII × EmissãoFII** (5 critérios — IFIX segmentado **cortado em D12** por inviabilidade de fonte sem curadoria): tamanho normalizado, score gestora derivado (vol 36m + n_emissões + taxa de conclusão), taxa de administração percentilizada, prêmio/desconto sobre VP atual, custos totais de distribuição.
+- API: `comparar_ofertas(a, b, tipo: Literal["rf","rv","fii_emissao"], ...)`.
+
+**Contrato do payload por critério** (parte do D13, não anexo):
+```json
+{"criterio": "...", "valor": ..., "expressao": "...",
+ "fonte_url": "...", "data_coleta": "...",
+ "amostra": <int>, "confianca": "baixa|media|alta"}
+```
+
+Regra de `confianca`:
+- `baixa`: N < 5 ou janela < 90d
+- `media`: 5 ≤ N < 20
+- `alta`: N ≥ 20
+
+Score coordenador/gestora usa **degradação consciente**: janela viva do R160 + cache 90d (decisão D12). Confiança = f(amostra, recência, cobertura). Não é "esticar o conector" — é tornar a degradação explícita no payload.
+
+#### Camada 2 — `core/anomaly.py` (D13.5, ½ dia)
+
+**Implementação inicial baseada em regras estatísticas simples e thresholds auditáveis.** Sem ML pesado, sem promessa de sofisticação que o prazo TAPI não comporta.
+
+- **Detector 1 — Residual XAI anômalo**: z-score do `residual_emissor` (da decomposição em `xai_explainer.explain_oferta_rf`) contra distribuição de residuais do mesmo rating. Threshold |z| ≥ 2.
+- **Detector 2 — Spread vs média por tipo**: z-score do spread vs benchmark contra distribuição do mesmo `tipo` (CRI, CRA, Debênture, NC, LF). Threshold |z| ≥ 2.
+- **Detector 3 — Prêmio sobre secundário top decil**: só se sobrar tempo. Distribuição já vem do conector ANBIMA secundário.
+
+Output: lista de `AnomalyFlag(criterio, valor, z_score, magnitude, confianca)`. Anomalias em critérios `confianca: baixa` são marcadas como "indicativa, não acionável" — *overfitting narrativo bloqueado por construção*.
+
+#### Camada 3 — `core/opportunity.py` (D14.5, ½ dia)
+
+Arquivo fino (~50 linhas) que combina scoring + anomaly:
+
+```
+oportunidade = anomaly_flag AND (score_qualidade ≥ mediana_tipo
+                                 OR residual_anomalo_é_explicável)
+```
+
+Captura o ponto: *nem toda anomalia é oportunidade; nem toda oportunidade vem de score alto.* Output alimenta a seção "Anomalias detectadas" do PDF analítico (já planejada em [linha 184](#5-frontend--páginas-app-router)).
+
+#### Models (D14)
+
 - 🟡 `backend/core/models.py` — adicionar:
   - `class CoordenadorSindicato(BaseModel)` — `lider: str`, `demais: list[str]`, `cnpj_lider: str | None`.
   - Adicionar campo `coordenadores: CoordenadorSindicato` em `Oferta` e `OfertaRV` (extrair do CVM).
   - Adicionar `class EmissaoFII(BaseModel)` se houver dataset disponível na CVM.
   - Adicionar `Literal` para `TipoComparacao = "rf" | "rv" | "fii_emissao"`.
+  - Adicionar `class CriterioScore(BaseModel)` com o contrato do payload acima.
+  - Adicionar `class AnomalyFlag(BaseModel)`.
 
 ### Reorganização (P2 — opcional)
 - 🟡 Mover lógica de lastro decoder (se existir solta no `mock_data.py`) para `backend/core/rf/lastro_decoder.py`.
@@ -128,15 +181,14 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 >
 > Hoje `mock_data.gerar_xai_drivers()` retorna **valores fictícios** — isso é o que precisa virar cálculo real (math_engine + fontes), **não** chamada LLM. Já `gerar_sintetica_llm()` retorna **string** determinística e essa sim é substituída por Ollama.
 
-- 🔴 `backend/ml/__init__.py`
-- 🔴 `backend/ml/xai_explainer.py` (NOVO):
-  - `explain_oferta_rf(oferta) -> XAIBreakdown` — calcula numericamente: curva DI base (BACEN), spread (oferta - curva), prêmio prazo (oferta - curva mesmo prazo), prêmio setor (vs mediana ANBIMA do setor), subsídio fiscal (DU/DC). Texto da explicação de cada driver = Ollama. **Valores nunca vêm do LLM.**
-  - `explain_oferta_rv(oferta_rv) -> XAIBreakdown` — múltiplo do setor (B3 + curadoria), faixa de preço vs comparáveis, qualidade do coordenador, sentiment 30d (qualitativo, Ollama), tamanho da oferta. Texto = Ollama; números = math_engine.
-  - `explain_emissao_fii(emissao) -> XAIBreakdown` — prêmio/desconto sobre P/VP, segmento, custos, base de cotistas (todos numéricos via fontes reais). Texto = Ollama. (Apenas se houver dataset CVM.)
-- 🔴 `backend/ml/sentiment_analyzer.py` — score qualitativo de sentiment de notícia (-1 a +1) via Ollama. Esse é o único output **numérico** permitido ao LLM, e é qualitativo (não financeiro).
-- 🔴 `backend/ml/llm_client.py` — wrapper único do Ollama (`http://localhost:11434/api/generate`) usado por XAI (texto), sentiment, copiloto, síntese de relatório. Em caso de erro/offline:
-  - **Modo normal**: propaga exceção, endpoint vira 503, UI mostra "LLM indisponível, síntese omitida" (números calculados continuam visíveis).
-  - **Modo demo**: pode usar template determinístico explicitamente sinalizado.
+- ✅ `backend/ml/__init__.py`
+- 🟡 `backend/ml/xai_explainer.py` (D11):
+  - ✅ `explain_oferta_rf(oferta, cdi_anual, ipca_anual, sentiment)` — decomposição aditiva da TEA via `math_engine`: curva DI base (BCB), prêmio prazo (heurística capada), prêmio crédito (tabela por rating), sentiment 30d (driver opcional, conversão qualitativa→pp), residual emissor (fecha a soma). Explicações determinísticas. Ollama só atua na síntese livre `sintetica_llm` do endpoint (já existia).
+  - ✅ `explain_oferta_rf_com_sentiment(oferta, cdi_anual, ipca_anual)` — wrapper que busca `sentiment_emissor_30d` antes; resiliente a falha do agregador.
+  - 🔴 `explain_oferta_rv(oferta_rv)` — fica para D15 (Raio-X variante RV).
+  - ❌ `explain_emissao_fii(emissao)` — sem dataset CVM público; fora do escopo.
+- ✅ `backend/ml/sentiment_analyzer.py` (D11) — renomeado de `sentiment.py`. Mantém `enriquecer_noticias` (best-effort com cache LRU por URL) e adiciona `sentiment_emissor_30d` (agregação ponderada por recência da janela 30d, usada como driver no XAI). Score qualitativo via Ollama; único output numérico permitido ao LLM.
+- ✅ `backend/ml/llm_client.py` — wrapper único do Ollama via `langchain-ollama` ChatOllama com singleton lru_cache. `OllamaUnavailable` em falha. `score_sentiment` parseia número defensivo (clamp [-1,+1]).
 
 ---
 
@@ -272,10 +324,12 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | D7 | Frontend da política sem-mock: componente `ErroFonte` (banner 503) + `SeloDemo` ("DEMO MODE — dados sintéticos") + ajustar `src/lib/api.ts` para propagar erro em vez de devolver `null`. Backend (DEMO_MODE + 503) já foi feito no D1. |
 | D8 ✅ | CVM IPE no news collector (`ingestion/news/ipe.py`) + dedupe via `SequenceMatcher` ratio 0.85 + score ponderado de match de emissor (substitui substring boolean) |
 | D9-D10 ✅ | Calendário macro real: COPOM (BCB conteudo) + IPCA (IBGE v3/calendario) + Leilões Tesouro (snapshot anual). Agregador `fetch_eventos_proximos` integrado em `/insights` e `/report`. |
-| D11 | `sentiment_analyzer.py` (Ollama) + integração no XAI da Oferta |
-| D12 | **Revisão de critérios** comparator IPO×IPO e EmissãoFII×EmissãoFII (alinhamento humano) |
-| D13 | Implementação variantes do comparator + testes |
-| D14 | Coordenador líder + sindicato em todos Raio-X (UI + backend) |
+| D11 ✅ | `sentiment_analyzer.py` (renomeado de sentiment.py) + `sentiment_emissor_30d` (agregação 30d ponderada por recência). `xai_explainer.explain_oferta_rf` substitui `mock_data.gerar_xai_drivers` no endpoint `/xai`: decomposição aditiva via `math_engine` (curva DI base BCB + prêmio prazo + prêmio crédito por rating + sentiment 30d + residual emissor). 15 testes novos. |
+| D12 ✅ (14/05) | **Critérios v2 fechados** — métricas derivadas, sem tabela curada. Decisões: degradação para janela viva + cache 90d (sem esticar conector); Ibov como fallback de setorial; FII corta IFIX segmentado e fica com 5 critérios. Refactor em 3 camadas (`scoring`/`anomaly`/`opportunity`) formalizado. Manual `manual_metricas_ofertas_primarias.md` criado. Pergunta de framing adicionada ao kickoff doc. |
+| D13 | `core/scoring.py` — refactor de `comparator.py` com variantes IPO/FO + EmissãoFII. Payload por critério inclui `{valor, expressao, fonte_url, data_coleta, amostra, confianca}` — confidence é parte do contrato, não anexo. Testes determinísticos. |
+| D13.5 (½d) | `core/anomaly.py` — **regras estatísticas simples + thresholds auditáveis**: residual XAI > 2σ por rating + spread vs média por tipo. Terceiro detector (prêmio secundário) se sobrar tempo. Sem ML pesado. |
+| D14 | Coordenador líder + sindicato no Raio-X (UI + backend, já no plano) + propagação visual da tag de confiança (`baixa`/`media`/`alta`) ao lado de cada número. |
+| D14.5 (½d) | `core/opportunity.py` — composição fina `score ≥ mediana_tipo OR residual_anomalo_explicável`. Integra na seção "Anomalias detectadas" do `/relatorio`. |
 | D15 | Raio-X variante `?tipo=rv` (header + waterfall com critérios primários) |
 | D16 | Compare UI multi-tipo (`?tipo=rf|rv`) |
 | D17 | Disclaimer regulatório fixo + modal de aceite |
@@ -320,6 +374,19 @@ O projeto reconhece e documenta explicitamente:
 - **Cobertura parcial de RV** — apenas ofertas primárias formalmente em distribuição na CVM R160. Sem cobertura de book-building privado.
 - **Ausência de dados institucionais privados** — sem feeds proprietários da Bloomberg, Refinitiv, etc.
 - **Limitação de profundidade histórica** — notícias e cotações têm janela limitada pelo cache e pela política dos feeds.
-- **Simplificações de modelagem** — comparator é multi-critério ponderado simples; XAI explicativo, não preditivo SHAP completo.
+- **Simplificações de modelagem** — scoring é multi-critério ponderado simples; XAI explicativo, não preditivo SHAP completo; `anomaly.py` usa regras estatísticas simples + thresholds, não ML supervisionado.
 - **Ausência de integração oficial full-stack da B3** — usa BRAPI como proxy; integração institucional fica para v1.
 - **BRAPI tier free: 250 req/dia** — sustentável apenas com cache TTL (5min). Em modo demo intensivo, pode atingir o limite.
+- **Amostra pequena nas métricas derivadas** — IPO/FO brasileiro tem volume baixo (poucas dezenas/ano). Z-scores, percentis e excess returns calculados sobre N<20 carregam ruído estatístico. **Mitigação:** cada métrica derivada expõe `amostra` e `confianca` no payload; anomalias em critérios `confianca: baixa` são marcadas "indicativa, não acionável" no `opportunity.py`.
+- **Colinearidade entre critérios** — alguns critérios provavelmente capturam o mesmo fator econômico subjacente (tamanho da oferta ↔ score coordenador líder; gestora FII ↔ custos de distribuição; segmento ↔ prêmio P/VP). Não rodamos PCA na v0 (overfitting amostral). **Plano v1:** correlação ex-post quando houver N≥50 observações + ajuste de pesos baseado em variância única.
+
+### Tabela de benchmark e confiança (excess return)
+
+| Benchmark disponível | Granularidade | Confiança atribuída |
+|---------------------|---------------|---------------------|
+| Índice setorial B3 (IBOV Materials, Financials, etc.) | alta | `alta` |
+| IFIX por segmento | média-alta | (não aplicável — cortado em D12) |
+| **IBOV total como fallback** | baixa | `media` |
+| Sem benchmark disponível | — | `baixa` (campo `excess_return` omitido) |
+
+A escolha do benchmark é **explícita por critério**, não improvisada. Melhor "fallback declarado" do que "benchmark semi-setorial inventado".

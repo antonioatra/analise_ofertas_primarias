@@ -136,6 +136,37 @@ Alertar quando uma oferta fecha em janela próxima a evento macro relevante (COP
 
 ---
 
+## 13. Questões emergentes pós-kickoff (atualizado 14/05/2026)
+
+Estas perguntas surgiram após o kickoff de 08/05, durante o refinamento dos critérios das variantes de comparator (D12). Levar em qualquer próximo ponto de contato (review intermediário, async).
+
+### 13.1 Framing do produto — classificação vs detecção
+
+Durante o D12 ficou claro que o produto pode ser posicionado em dois eixos:
+
+- **Eixo A — classificação estrutural**: scoring multi-critério de ofertas comparáveis. Pergunta respondida: *"qual oferta é a melhor desta safra?"*. Valor: ordenação, comparabilidade. Risco: vira commodity (XP Pro, Selic+, comitê interno já fazem alguma versão disso).
+- **Eixo B — detecção de oportunidades anômalas**: emissões cuja precificação **diverge do comportamento esperado condicionado às features observáveis** (rating, prazo, setor, sentiment). Pergunta respondida: *"esta oferta está mal precificada e por quê?"*. Valor: relative value. Risco: amostra pequena pode gerar falsos positivos.
+
+A arquitetura proposta (`scoring` → `anomaly` → `opportunity` → `xai`) atende ambos, com peso de produto ajustável. Mas a narrativa da apresentação final precisa escolher onde colocar o spotlight.
+
+→ **Pergunta:** *"Na prática, vocês enxergam mais valor em um sistema que classifica estruturalmente ofertas comparáveis ou em um sistema que detecta emissões potencialmente mal precificadas com explicação rastreável?"*
+
+Nossa hipótese de trabalho (não confirmada) é que **detecção com explicação rastreável** é mais diferenciada para o BTG porque assessor já tem ranking estrutural — o que não tem é "este CRA específico está com spread 1.8σ acima do esperado dado rating+prazo, e o motivo está na linha X do prospecto".
+
+### 13.2 Tolerância a "amostra pequena" em métricas derivadas
+
+O mercado brasileiro de IPO/FO tem volume baixo (poucas dezenas/ano). Métricas derivadas (excess return setor, z-score de spread, percentil de coordenador) usam N pequeno por construção. Resolvemos com tag `confianca: baixa/media/alta` no payload e marcando anomalias `confianca:baixa` como "indicativa, não acionável".
+
+→ **Pergunta:** *"Em produto para assessor/cliente, vocês prefeririam que oportunidades de confiança baixa fossem (a) ocultadas, (b) exibidas com selo de risco metodológico, ou (c) exibidas igualmente — assessor tem maturidade para o disclaimer?"*
+
+### 13.3 Detecção × prazo TAPI
+
+Implementação inicial de `anomaly.py` é baseada em regras estatísticas simples + thresholds auditáveis (z-score do residual XAI, z-score de spread). Não há ML supervisionado nesta versão — é decisão consciente para preservar auditabilidade e caber no prazo.
+
+→ **Pergunta:** *"Para o nível dessa demo, regras estatísticas auditáveis são suficientes, ou já existe expectativa de modelo aprendido (mesmo que simples)?"*
+
+---
+
 ## Apêndice — O que vou apresentar dia 08
 
 Para a sessão ser produtiva, levarei:
