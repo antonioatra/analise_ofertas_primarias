@@ -61,6 +61,7 @@ from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
 from backend.ingestion.macro.brapi import fetch_cotacoes_acoes, fetch_ibovespa
 from backend.ingestion.macro.brapi import to_termometro_overrides as ibov_overrides
+from backend.ingestion.macro.calendar import fetch_eventos_proximos
 from backend.ingestion.news.collector import fetch_noticias, fontes_disponiveis
 
 # ============================================================
@@ -165,6 +166,13 @@ def get_insights(request: Request):
         cenario = cenario.model_copy(
             update={"termometro": cenario.termometro.model_copy(update=overrides)}
         )
+
+    # D9-D10: calendário macro real (COPOM/IPCA/Tesouro). Best-effort, não 503:
+    # se as 3 fontes caírem mantemos `eventos_proximos` do mock como contexto.
+    if not demo:
+        eventos_reais = fetch_eventos_proximos(dias=45)
+        if eventos_reais:
+            cenario = cenario.model_copy(update={"eventos_proximos": eventos_reais})
 
     fonte: Literal["bcb_real", "mock_demo"] = "bcb_real" if snap is not None else "mock_demo"
     return InsightsResponse(cenario=cenario, curva_di=gerar_curva_di(), fonte_macro=fonte)
@@ -668,6 +676,12 @@ def get_relatorio(
         cenario = cenario.model_copy(
             update={"termometro": cenario.termometro.model_copy(update=overrides)}
         )
+
+    # D9-D10: mesma sobrescrita de calendário do /insights (best-effort).
+    if not demo:
+        eventos_reais = fetch_eventos_proximos(dias=45)
+        if eventos_reais:
+            cenario = cenario.model_copy(update={"eventos_proximos": eventos_reais})
 
     # RV: tenta CVM; em modo normal exige real, em demo cai pro mock
     ofertas_rv: list[OfertaRV] = []

@@ -78,10 +78,12 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
   - Endpoint: `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_2026.csv`.
   - Output unificado com o RSS collector (mesma interface `Noticia`, fonte `"CVM IPE"`).
   - Cache em disco TTL 6h; filtra categorias de notícia (Fato Relevante, Comunicado ao Mercado, Avisos).
-- 🔴 `backend/ingestion/macro/calendar.py` — calendário macro real.
-  - COPOM: `bcb.gov.br/api/conteudo/app/copom/calendariocopom`.
-  - IPCA IBGE: `servicodados.ibge.gov.br/api/v3/agregados/...`.
-  - Leilões Tesouro: cronograma anual.
+- ✅ `backend/ingestion/macro/calendar.py` — calendário macro real (D9-D10).
+  - COPOM: `bcb.gov.br/api/conteudo/app/copom/calendariocopom` (JSON `{conteudo:[...]}`).
+  - IPCA IBGE: `servicodados.ibge.gov.br/api/v3/calendario?produto=9258` (IPCA cheio + IPCA-15).
+  - Leilões Tesouro: snapshot do cronograma anual 2026 (`_CRONOGRAMA_TESOURO_2026`, válido até 30/07/2026 — vencendo, loga aviso). API CKAN do TN tem URLs de resource instáveis; snapshot é a opção pragmática para o prazo TAPI.
+  - `fetch_eventos_proximos(dias=30)` agrega as 3 fontes, cada uma falha independente, ordena por (data, relevância). Cache disco TTL 24h.
+  - Integrado em `/api/v1/market/insights` e `/api/v1/report`: override de `cenario.eventos_proximos` quando lista real é não-vazia; em modo demo mantém mock. Best-effort (não 503).
 - ✅ `news/collector.py` — dedupe por similaridade de título via `difflib.SequenceMatcher` ratio ≥ 0.85 (Levenshtein-like, stdlib) + `score_match_emissor` ponderado (título 0.6 + resumo 0.3 + `emissores_match` 0.1) substituindo o substring boolean. Em duplicatas, prioridade `CVM IPE > Brazil Journal > InfoMoney > G1`. (D8)
 
 ### Cortado / adiado
@@ -269,7 +271,7 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | D5-D6 ✅ | **PDF analítico P0**: estrutura nova `/relatorio` (resumo executivo no topo + curva DI no macro + síntese interpretativa) + CSS print + síntese Ollama (resumo + interpretativa em 1 chamada) + botão exportar |
 | D7 | Frontend da política sem-mock: componente `ErroFonte` (banner 503) + `SeloDemo` ("DEMO MODE — dados sintéticos") + ajustar `src/lib/api.ts` para propagar erro em vez de devolver `null`. Backend (DEMO_MODE + 503) já foi feito no D1. |
 | D8 ✅ | CVM IPE no news collector (`ingestion/news/ipe.py`) + dedupe via `SequenceMatcher` ratio 0.85 + score ponderado de match de emissor (substitui substring boolean) |
-| D9-D10 | Calendário macro real (COPOM, IPCA, Tesouro) |
+| D9-D10 ✅ | Calendário macro real: COPOM (BCB conteudo) + IPCA (IBGE v3/calendario) + Leilões Tesouro (snapshot anual). Agregador `fetch_eventos_proximos` integrado em `/insights` e `/report`. |
 | D11 | `sentiment_analyzer.py` (Ollama) + integração no XAI da Oferta |
 | D12 | **Revisão de critérios** comparator IPO×IPO e EmissãoFII×EmissãoFII (alinhamento humano) |
 | D13 | Implementação variantes do comparator + testes |
