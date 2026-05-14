@@ -74,14 +74,15 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 - 🟡 `backend/ingestion/macro/bcb.py` — corrigir série Focus IPCA (4188 → Olinda API) e usar 4427/4428 para acumulado 12m (recomendação do parecer sênior).
 
 ### A criar (P1)
-- 🔴 `backend/ingestion/news/ipe.py` — CVM IPE/Fato Relevante como feed prioritário.
+- ✅ `backend/ingestion/news/ipe.py` — CVM IPE/Fato Relevante como feed prioritário (D8).
   - Endpoint: `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_2026.csv`.
-  - Output unificado com o RSS collector (mesma interface `Noticia`).
+  - Output unificado com o RSS collector (mesma interface `Noticia`, fonte `"CVM IPE"`).
+  - Cache em disco TTL 6h; filtra categorias de notícia (Fato Relevante, Comunicado ao Mercado, Avisos).
 - 🔴 `backend/ingestion/macro/calendar.py` — calendário macro real.
   - COPOM: `bcb.gov.br/api/conteudo/app/copom/calendariocopom`.
   - IPCA IBGE: `servicodados.ibge.gov.br/api/v3/agregados/...`.
   - Leilões Tesouro: cronograma anual.
-- 🟡 `news/collector.py` — adicionar dedupe por similaridade de título (Levenshtein > 0.85) e score de matching ponderado (não boolean).
+- ✅ `news/collector.py` — dedupe por similaridade de título via `difflib.SequenceMatcher` ratio ≥ 0.85 (Levenshtein-like, stdlib) + `score_match_emissor` ponderado (título 0.6 + resumo 0.3 + `emissores_match` 0.1) substituindo o substring boolean. Em duplicatas, prioridade `CVM IPE > Brazil Journal > InfoMoney > G1`. (D8)
 
 ### Cortado / adiado
 - ❌ ~~`backend/ingestion/connectors/b3.py` (boletim D-1 oficial)~~ — esqueleto criado e descartado em 10/05 (decisão final: custo vs prazo TAPI). Documentado como evolução futura.
@@ -267,7 +268,7 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | D4 | Estender `backend/ingestion/macro/bcb.py` (Focus IPCA via Olinda API; 4427/4428 acumulado 12m) + testes |
 | D5-D6 ✅ | **PDF analítico P0**: estrutura nova `/relatorio` (resumo executivo no topo + curva DI no macro + síntese interpretativa) + CSS print + síntese Ollama (resumo + interpretativa em 1 chamada) + botão exportar |
 | D7 | Frontend da política sem-mock: componente `ErroFonte` (banner 503) + `SeloDemo` ("DEMO MODE — dados sintéticos") + ajustar `src/lib/api.ts` para propagar erro em vez de devolver `null`. Backend (DEMO_MODE + 503) já foi feito no D1. |
-| D8 | CVM IPE no news collector + dedupe Levenshtein |
+| D8 ✅ | CVM IPE no news collector (`ingestion/news/ipe.py`) + dedupe via `SequenceMatcher` ratio 0.85 + score ponderado de match de emissor (substitui substring boolean) |
 | D9-D10 | Calendário macro real (COPOM, IPCA, Tesouro) |
 | D11 | `sentiment_analyzer.py` (Ollama) + integração no XAI da Oferta |
 | D12 | **Revisão de critérios** comparator IPO×IPO e EmissãoFII×EmissãoFII (alinhamento humano) |
