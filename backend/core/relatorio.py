@@ -4,8 +4,8 @@ Cobre o entregável do TAPI: "relatórios analíticos com suporte quantitativo
 e interpretativo". 5 blocos: panorama macro, top ofertas (RF + RV),
 anomalias, contexto de notícias, síntese LLM.
 
-Síntese executiva usa o wrapper `backend.ml.llm_client`. Em modo normal
-a falha do Ollama propaga `OllamaUnavailable` (caller retorna 503). Em
+Síntese executiva usa o wrapper `backend.ml.llm_client` (Groq). Em modo
+normal a falha do LLM propaga `LLMUnavailable` (caller retorna 503). Em
 modo demo (`demo_mode=True`) cai no fallback determinístico
 explicitamente sinalizado com `sintese_fonte="deterministico"`.
 """
@@ -254,9 +254,9 @@ def _sintese_deterministica(
 
 
 def _sintese_llm(contexto: str) -> tuple[str, str]:
-    """Gera resumo + síntese via Ollama em uma única chamada.
+    """Gera resumo + síntese via LLM (Groq) em uma única chamada.
 
-    Devolve `(resumo, sintese)`. Propaga `OllamaUnavailable` em falha;
+    Devolve `(resumo, sintese)`. Propaga `LLMUnavailable` em falha;
     caller decide o que fazer (503 em normal, fallback determinístico em demo).
 
     Se o LLM responder fora do formato esperado, cai para um split
@@ -298,13 +298,13 @@ def gerar_relatorio(
 ) -> RelatorioAnalitico:
     """Monta o relatório analítico aplicando filtros e gerando síntese.
 
-    Em modo normal (`demo_mode=False`): se Ollama falhar a chamada
-    propaga `OllamaUnavailable` e o endpoint deve retornar 503.
+    Em modo normal (`demo_mode=False`): se o LLM falhar a chamada
+    propaga `LLMUnavailable` e o endpoint deve retornar 503.
 
-    Em modo demo (`demo_mode=True`): falha do Ollama cai no fallback
+    Em modo demo (`demo_mode=True`): falha do LLM cai no fallback
     determinístico e marca `sintese_fonte="deterministico"`.
     """
-    from backend.ml.llm_client import OllamaUnavailable
+    from backend.ml.llm_client import LLMUnavailable
 
     rf_filtradas = list(todas_ofertas_rf) if filtros.incluir_rf else []
     if filtros.tipo_oferta:
@@ -324,11 +324,11 @@ def gerar_relatorio(
     top_rv = top_rv[:5]
 
     contexto = _construir_contexto(termometro, top_rf, top_rv, anomalias, noticias)
-    fonte_sintese: Literal["ollama", "deterministico"]
+    fonte_sintese: Literal["groq", "deterministico"]
     try:
         resumo, sintese = _sintese_llm(contexto)
-        fonte_sintese = "ollama"
-    except OllamaUnavailable as exc:
+        fonte_sintese = "groq"
+    except LLMUnavailable as exc:
         if not demo_mode:
             raise
         logger.warning("Síntese LLM falhou em modo demo (%s); fallback determinístico", exc)

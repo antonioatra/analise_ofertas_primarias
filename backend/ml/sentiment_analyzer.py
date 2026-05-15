@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
 from backend.core.models import Noticia
-from backend.ml.llm_client import OllamaUnavailable, score_sentiment
+from backend.ml.llm_client import LLMUnavailable, score_sentiment
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def enriquecer_noticias(noticias: Iterable[Noticia]) -> list[Noticia]:
     `sentiment=None`, mas a lista é entregue completa. Itens já em
     cache (mesma URL) reaproveitam o score.
 
-    Se o Ollama estiver completamente offline, todas as tentativas
+    Se o LLM estiver completamente offline, todas as tentativas
     falham e a função devolve a lista com sentiment=None em tudo —
     o caller decide se exibe a coluna ou esconde. Não levanta.
     """
@@ -88,7 +88,7 @@ def enriquecer_noticias(noticias: Iterable[Noticia]) -> list[Noticia]:
 
         try:
             score = score_sentiment(_texto_para_scoring(n))
-        except OllamaUnavailable as exc:
+        except LLMUnavailable as exc:
             logger.debug("sentiment: skip %r (%s)", n.url, exc)
             enriquecidas.append(n)  # sentiment continua None
             continue
@@ -151,7 +151,7 @@ def sentiment_emissor_30d(
         `SentimentAgregado` ou `None` se: sem emissor, sem notícias na
         janela, ou se todas as notícias falharam no LLM (sentiment=None).
 
-    Não levanta `OllamaUnavailable` — agregação é best-effort: se o LLM
+    Não levanta `LLMUnavailable` — agregação é best-effort: se o LLM
     estiver totalmente offline, devolve None e o caller (xai_explainer)
     omite o driver de sentiment.
     """

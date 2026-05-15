@@ -736,7 +736,7 @@ export interface RelatorioAnalitico {
     emissores_match: string[];
   }>;
   sintese_executiva: string;
-  sintese_fonte: 'ollama' | 'deterministico';
+  sintese_fonte: 'groq' | 'deterministico';
   fontes_utilizadas: FonteUtilizada[];
   disclaimer: string;
 }

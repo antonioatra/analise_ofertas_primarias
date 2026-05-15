@@ -1,26 +1,37 @@
-"""Wrapper único do Ollama local — política v4 (10/05/2026).
+"""Wrapper único do LLM remoto (Groq) — política v4 + migração 15/05/2026.
 
-Camada única que os consumidores (copiloto LangGraph, síntese executiva
-do relatório, raio-X, sentiment qualitativo) usam para falar com o LLM.
+Antes (D2-D3): Ollama local com qwen2.5-coder:7b. Ollama foi removido em
+15/05 por dor operacional (modelo de 4GB precisa carregar na VRAM,
+cold-start de ~20-30s deixava o /xai pendurado e a UX da Raio-X travada).
+
+Agora: **Groq API hospedada** (LPU, ~150ms por inferência, free tier
+generoso, OpenAI-compatible). Configuração via:
+
+- `GROQ_API_KEY` (obrigatório): pegue em https://console.groq.com/keys
+- `GROQ_MODEL` (default `llama-3.1-8b-instant`): para síntese textual.
+  Outras opções: `llama-3.3-70b-versatile` (mais qualidade, mais lento),
+  `mixtral-8x7b-32768` (mixture-of-experts).
 
 ## Política de erro
 
-- **Modo normal (default)**: se o Ollama estiver offline, o import falhar
-  ou a chamada estourar timeout, `generate()` levanta `OllamaUnavailable`.
-  Caller deve traduzir para HTTP 503 (não há fallback determinístico
-  silencioso — alinhado com "sem mock silencioso" do v4).
-- **Modo demo**: o wrapper não decide nada — quem detecta demo é o
-  caller (via `backend.api.demo_mode.is_demo_mode`). Em demo, o caller
-  captura `OllamaUnavailable` e cai num template explicitamente
-  sinalizado (`fonte: "mock_demo"`).
+- **Modo normal**: se a chave estiver ausente, o SDK não importável, ou
+  a chamada falhar, `generate()` levanta `LLMUnavailable`. Caller traduz
+  para HTTP 503 (sem fallback determinístico silencioso — política v4).
+- **Modo demo**: o wrapper não decide nada — quem detecta é o caller
+  (via `backend.api.demo_mode.is_demo_mode`). Em demo, o caller captura
+  `LLMUnavailable` e cai num template marcado (`fonte: "mock_demo"`).
+
+## Compatibilidade
+
+`OllamaUnavailable` é mantido como alias de `LLMUnavailable` para não
+quebrar imports antigos. Pode ser removido depois que todos os call
+sites usarem o nome novo.
 
 ## O que pode passar pelo LLM
 
-- Síntese executiva (parágrafos)
-- Resposta do copiloto (texto sobre tool outputs)
-- Texto explicativo dos drivers XAI (valores vêm do math_engine)
-- Sentiment qualitativo de notícia (-1..+1) — único output numérico
-  permitido ao LLM, e é qualitativo (não financeiro)
+- Síntese executiva, copiloto, texto explicativo do XAI
+- Sentiment qualitativo (-1..+1) — único output numérico permitido,
+  qualitativo e não-financeiro
 
 ## O que NUNCA pode passar pelo LLM
 
@@ -37,78 +48,98 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Default escolhido em 15/05/2026: 8B é o sweet-spot para síntese curta + sentiment
+# (latência ~150ms, free tier muito generoso). Para qualidade superior em síntese
+# longa, troque GROQ_MODEL=llama-3.3-70b-versatile.
+DEFAULT_MODEL = "llama-3.1-8b-instant"
+DEFAULT_TIMEOUT_S = 15.0
 
-class OllamaUnavailable(RuntimeError):
-    """Ollama não respondeu (import falhou, offline, timeout, erro de modelo).
+
+class LLMUnavailable(RuntimeError):
+    """LLM remoto não respondeu (sem chave, SDK ausente, rede, rate limit, erro 5xx).
 
     Caller deve traduzir para HTTP 503 em modo normal ou cair num
     template explicitamente marcado em modo demo.
     """
 
 
+# Alias retrocompat — call sites antigos continuam funcionando até serem migrados.
+OllamaUnavailable = LLMUnavailable
+
+
 # ============================================================
-# Singleton ChatOllama (1 por processo)
+# Singleton do client Groq (1 por processo)
 # ============================================================
 
 @lru_cache(maxsize=1)
-def _get_chat() -> Any:
-    """Retorna instância `ChatOllama` ou levanta `OllamaUnavailable`.
+def _get_client() -> Any:
+    """Retorna instância `groq.Groq` ou levanta `LLMUnavailable`.
 
-    Cacheado: a primeira chamada paga o custo de import + handshake;
-    chamadas seguintes reaproveitam o cliente HTTP.
+    Cacheado: a primeira chamada paga o custo de import + leitura de env;
+    chamadas seguintes reaproveitam o cliente HTTP do SDK.
 
-    Não testa conectividade aqui — só falha cedo se `langchain_ollama`
-    não puder ser importado. Erros de rede/timeout aparecem quando
-    `generate()` invoca o modelo.
+    Falha cedo se:
+    - `groq` não estiver instalado
+    - `GROQ_API_KEY` não estiver no ambiente
     """
     try:
-        from langchain_ollama import ChatOllama
+        from groq import Groq
     except ImportError as exc:
-        raise OllamaUnavailable(
-            f"langchain-ollama não instalado: {exc}"
+        raise LLMUnavailable(
+            f"SDK 'groq' não instalado — rode `pip install groq`: {exc}"
         ) from exc
 
-    host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-    model = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
-    return ChatOllama(model=model, base_url=host, temperature=0.1)
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise LLMUnavailable(
+            "GROQ_API_KEY ausente — gere uma chave em "
+            "https://console.groq.com/keys e adicione ao backend/.env."
+        )
+
+    return Groq(api_key=api_key, timeout=DEFAULT_TIMEOUT_S)
+
+
+def _model() -> str:
+    return os.getenv("GROQ_MODEL", DEFAULT_MODEL)
 
 
 def reset_cache() -> None:
     """Limpa o singleton — usado em testes que monkeypatch env vars."""
-    _get_chat.cache_clear()
+    _get_client.cache_clear()
 
 
 # ============================================================
-# API pública
+# API pública (assinatura preservada de v4 D2-D3)
 # ============================================================
 
 def generate(prompt: str, *, temperature: float | None = None) -> str:
-    """Roda um prompt no Ollama local e devolve a resposta como string.
+    """Roda um prompt no Groq e devolve a resposta como string.
 
-    Levanta `OllamaUnavailable` se o LLM estiver inacessível por qualquer
-    razão. O caller decide se isso vira 503 (modo normal) ou template
-    determinístico marcado (modo demo).
+    Levanta `LLMUnavailable` se o LLM estiver inacessível por qualquer
+    razão (sem chave, SDK ausente, rate limit, timeout, 5xx). Caller
+    decide se isso vira 503 (modo normal) ou template determinístico
+    marcado (modo demo).
 
-    `temperature=None` usa a default do client (0.1).
+    `temperature=None` usa 0.1 (síntese factual, não criativa).
     """
-    try:
-        chat = _get_chat()
-    except OllamaUnavailable:
-        raise
+    client = _get_client()  # propaga LLMUnavailable se falhar
+    temp = 0.1 if temperature is None else temperature
 
     try:
-        if temperature is not None:
-            response = chat.invoke(prompt, temperature=temperature)
-        else:
-            response = chat.invoke(prompt)
+        completion = client.chat.completions.create(
+            model=_model(),
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temp,
+        )
     except Exception as exc:
-        logger.warning("Ollama invoke falhou (%s)", exc)
-        raise OllamaUnavailable(f"chamada Ollama falhou: {exc}") from exc
+        logger.warning("Groq invoke falhou (%s)", exc)
+        raise LLMUnavailable(f"chamada Groq falhou: {exc}") from exc
 
-    text = response.content if hasattr(response, "content") else str(response)
-    text = (text or "").strip()
+    if not completion.choices:
+        raise LLMUnavailable("Groq devolveu resposta sem choices")
+    text = (completion.choices[0].message.content or "").strip()
     if not text:
-        raise OllamaUnavailable("Ollama devolveu resposta vazia")
+        raise LLMUnavailable("Groq devolveu resposta vazia")
     return text
 
 
@@ -135,10 +166,10 @@ _NUMBER_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
 
 
 def score_sentiment(texto: str) -> float:
-    """Score qualitativo de sentiment em [-1.0, +1.0] via Ollama.
+    """Score qualitativo de sentiment em [-1.0, +1.0] via Groq.
 
     Único output **numérico** permitido ao LLM pela política v4
-    (qualitativo, não financeiro). Levanta `OllamaUnavailable` se o LLM
+    (qualitativo, não financeiro). Levanta `LLMUnavailable` se o LLM
     falhar ou se a resposta não tiver número parseável.
 
     Faz parsing defensivo: pega o primeiro número decimal da resposta,
@@ -147,7 +178,7 @@ def score_sentiment(texto: str) -> float:
     raw = generate(PROMPT_SENTIMENT.format(texto=texto.strip()), temperature=0.0)
     match = _NUMBER_RE.search(raw)
     if not match:
-        raise OllamaUnavailable(
+        raise LLMUnavailable(
             f"Sentiment: resposta sem número parseável: {raw!r}"
         )
     valor = float(match.group(0).replace(",", "."))

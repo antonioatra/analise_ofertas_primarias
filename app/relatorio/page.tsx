@@ -185,7 +185,7 @@ export default function RelatorioPage() {
             <h1 style={{ marginBottom: '4px' }}>Relatório Analítico de Ofertas Primárias</h1>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
               ID: <strong>{relatorio.id}</strong> · Gerado em {fmtDataHora(relatorio.gerado_em)} ·
-              {' '}Síntese: {relatorio.sintese_fonte === 'ollama' ? 'LLM (Ollama)' : 'Determinística (LLM offline)'}
+              {' '}Síntese: {relatorio.sintese_fonte === 'groq' ? 'LLM (Groq)' : 'Determinística (LLM offline)'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>
               Filtros: {[

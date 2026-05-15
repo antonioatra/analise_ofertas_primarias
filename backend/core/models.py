@@ -377,7 +377,7 @@ class RelatorioAnalitico(BaseModel):
 
     # §5 Síntese interpretativa (LLM ou heurística determinística de fallback)
     sintese_executiva: str
-    sintese_fonte: Literal["ollama", "deterministico"]
+    sintese_fonte: Literal["groq", "deterministico"]
 
     # Rodapé
     fontes_utilizadas: list[FonteUtilizada]

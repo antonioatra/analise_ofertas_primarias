@@ -19,7 +19,9 @@
 - **Coordenador líder + sindicato** vira coluna/bloco de destaque em RF e RV.
 - **PDF analítico promovido a P0** (era P1). Export via `window.print()` + CSS print, página `/relatorio`.
 
-### Política do LLM (Ollama `qwen2.5-coder:7b`)
+### Política do LLM (Groq `llama-3.1-8b-instant`)
+
+> **Mudança 15/05/2026**: trocado Ollama local (`qwen2.5-coder:7b`) por Groq API hospedada. Motivo: cold-start de ~20-30s do Ollama deixava o `/xai` pendurado e a UX da Raio-X travada. Groq tem free tier sem cartão, latência ~150ms (LPU) e API OpenAI-compatible. Configuração: `GROQ_API_KEY` em `backend/.env` (chave em https://console.groq.com/keys); modelo via `GROQ_MODEL` (default `llama-3.1-8b-instant`; alternativa `llama-3.3-70b-versatile` para qualidade superior).
 
 **O LLM é usado APENAS para:**
 - Interpretação textual de números calculados

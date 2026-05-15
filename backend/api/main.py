@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 # Carrega .env.local do root do projeto antes de importar módulos que usam env
-# (BRAPI_TOKEN, OLLAMA_HOST, etc.). Idempotente — não sobrescreve env já setado.
+# (BRAPI_TOKEN, GROQ_API_KEY, etc.). Idempotente — não sobrescreve env já setado.
 try:
     from dotenv import load_dotenv
     _root = Path(__file__).resolve().parent.parent.parent
@@ -246,7 +246,7 @@ class XAIResponse(BaseModel):
     sintetica_llm: str
     drivers: list[XAIDriver]
     historico_12m: list[dict]
-    fonte_sintese: Literal["ollama", "mock_demo"]
+    fonte_sintese: Literal["groq", "mock_demo"]
     # D14 — coordenador líder + sindicato exibidos no Raio-X (None se ausente)
     coordenadores: CoordenadorSindicato | None = None
 
@@ -279,14 +279,14 @@ def get_xai(oferta_id: str, request: Request):
     Ollama, omitido se ausente) e residual emissor-específico.
     Política v4: nenhum valor numérico vem do LLM.
 
-    Síntese textual (campo `sintetica_llm`) é o output livre do Ollama.
+    Síntese textual (campo `sintetica_llm`) é o output livre do LLM (Groq).
 
-    Modo normal: 503 se BCB **ou** Ollama indisponível (macro real
+    Modo normal: 503 se BCB **ou** LLM indisponível (macro real
     é insumo dos drivers; síntese livre exige LLM).
     Modo demo: cai para drivers do `mock_data` + síntese determinística
     com `fonte_sintese="mock_demo"`.
     """
-    from backend.ml.llm_client import OllamaUnavailable, generate as llm_generate
+    from backend.ml.llm_client import LLMUnavailable, generate as llm_generate
     from backend.ml.xai_explainer import explain_oferta_rf_com_sentiment
 
     oferta = _achar_oferta(oferta_id)
@@ -323,18 +323,18 @@ def get_xai(oferta_id: str, request: Request):
         premio_bps=oferta.premio_bps if oferta.premio_bps is not None else "n/a",
     )
 
-    fonte: Literal["ollama", "mock_demo"]
+    fonte: Literal["groq", "mock_demo"]
     try:
         sintetica = llm_generate(prompt)
-        fonte = "ollama"
-    except OllamaUnavailable as exc:
+        fonte = "groq"
+    except LLMUnavailable as exc:
         if not demo:
             raise HTTPException(
                 status_code=503,
                 detail={
-                    "erro": "Ollama indisponível — síntese do raio-X requer LLM",
-                    "fonte_indisponivel": "ollama",
-                    "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+                    "erro": "LLM (Groq) indisponível — síntese do raio-X exige LLM",
+                    "fonte_indisponivel": "groq",
+                    "dica": "Verifique GROQ_API_KEY no backend/.env ou ative DEMO_MODE=1.",
                 },
             ) from exc
         sintetica = gerar_sintetica_llm(oferta.emissor, oferta.taxa, oferta.veredito)
@@ -732,7 +732,7 @@ def get_relatorio(
     # Notícias: best-effort (contexto, não bloqueia)
     noticias = fetch_noticias(apenas_com_match=False, limit=10)
 
-    from backend.ml.llm_client import OllamaUnavailable
+    from backend.ml.llm_client import LLMUnavailable
 
     try:
         return gerar_relatorio(
@@ -746,13 +746,13 @@ def get_relatorio(
             noticias=noticias,
             demo_mode=demo,
         )
-    except OllamaUnavailable as exc:
+    except LLMUnavailable as exc:
         raise HTTPException(
             status_code=503,
             detail={
-                "erro": "Ollama indisponível — síntese executiva requer LLM",
-                "fonte_indisponivel": "ollama",
-                "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+                "erro": "LLM (Groq) indisponível — síntese executiva exige LLM",
+                "fonte_indisponivel": "groq",
+                "dica": "Verifique GROQ_API_KEY no backend/.env ou ative DEMO_MODE=1.",
             },
         ) from exc
 
@@ -774,25 +774,25 @@ class ChatResponse(BaseModel):
 def chat(payload: ChatRequest, request: Request):
     """Co-piloto via LangGraph: router → (screener|macro|compare) → synthesizer.
 
-    Synthesizer usa Ollama via `backend.ml.llm_client`.
+    Synthesizer usa Groq via `backend.ml.llm_client`.
 
-    Modo normal: 503 se Ollama indisponível (política sem-mock).
+    Modo normal: 503 se LLM indisponível (política sem-mock).
     Modo demo: devolve template determinístico marcado.
     """
     from backend.agents.graph import gerar_template_demo, processar_pergunta
-    from backend.ml.llm_client import OllamaUnavailable
+    from backend.ml.llm_client import LLMUnavailable
 
     demo = is_demo_mode(request)
     try:
         resposta = processar_pergunta(payload.message, payload.context)
-    except OllamaUnavailable as exc:
+    except LLMUnavailable as exc:
         if not demo:
             raise HTTPException(
                 status_code=503,
                 detail={
-                    "erro": "Ollama indisponível — copiloto requer LLM",
-                    "fonte_indisponivel": "ollama",
-                    "dica": "Suba o Ollama local (ollama serve) ou ative DEMO_MODE=1.",
+                    "erro": "LLM (Groq) indisponível — copiloto exige LLM",
+                    "fonte_indisponivel": "groq",
+                    "dica": "Verifique GROQ_API_KEY no backend/.env ou ative DEMO_MODE=1.",
                 },
             ) from exc
         resposta = gerar_template_demo(payload.message)

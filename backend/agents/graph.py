@@ -3,8 +3,8 @@
 Padrão de construção:
     User msg → router (classifica intent) → tool específica → synthesizer (LLM) → resposta
 
-LLM via wrapper único `backend.ml.llm_client`. Em modo normal, falha
-do Ollama propaga `OllamaUnavailable` para o caller traduzir em 503
+LLM via wrapper único `backend.ml.llm_client` (Groq). Em modo normal,
+falha do LLM propaga `LLMUnavailable` para o caller traduzir em 503
 (política sem-mock-silencioso, v4 10/05). O caller decide se cai em
 template de demo.
 """
@@ -21,7 +21,7 @@ from langgraph.graph import END, StateGraph
 from backend.agents.state import AgentState, Intent
 from backend.agents.tools.compare_tool import compare_tool
 from backend.agents.tools.screener_tool import screener_args_from_query, screener_tool
-from backend.ml.llm_client import OllamaUnavailable, generate as llm_generate
+from backend.ml.llm_client import LLMUnavailable, generate as llm_generate
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +131,7 @@ def synthesizer_node(state: AgentState) -> dict:
     (não precisa do LLM — não é caso de falha).
 
     Com tool_results: tenta gerar pelo Ollama. Se o LLM falhar, propaga
-    `OllamaUnavailable` para o caller (`processar_pergunta`) tratar.
+    `LLMUnavailable` para o caller (`processar_pergunta`) tratar.
     Política v4: sem-mock-silencioso em modo normal.
     """
     user_msg = state["messages"][-1].content if state.get("messages") else ""
@@ -198,7 +198,7 @@ def processar_pergunta(pergunta: str, contexto: str | None = None) -> str:
     """Função pública chamada pela API.
 
     Recebe pergunta em linguagem natural; devolve resposta final do agente.
-    Propaga `OllamaUnavailable` se o synthesizer não conseguir gerar
+    Propaga `LLMUnavailable` se o synthesizer não conseguir gerar
     resposta (caller traduz para 503 em modo normal).
     """
     graph = build_graph()
@@ -217,7 +217,7 @@ def gerar_template_demo(pergunta: str) -> str:
 
     Roda router + tool sem chamar o synthesizer. Devolve as saídas das
     ferramentas com aviso de que não passou pelo LLM. Só deve ser usada
-    quando `processar_pergunta` levantou `OllamaUnavailable` E o caller
+    quando `processar_pergunta` levantou `LLMUnavailable` E o caller
     está em modo demo (header `X-Demo-Mode: 1` ou env `DEMO_MODE=1`).
     """
     state: AgentState = {
@@ -249,4 +249,4 @@ def gerar_template_demo(pergunta: str) -> str:
 
 
 # Reexport para callers (api/main.py) que precisam tratar 503 vs demo
-__all__ = ["processar_pergunta", "gerar_template_demo", "OllamaUnavailable"]
+__all__ = ["processar_pergunta", "gerar_template_demo", "LLMUnavailable"]
