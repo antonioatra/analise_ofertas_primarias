@@ -112,18 +112,44 @@ async function parseError(res: Response, path: string): Promise<ApiError> {
   });
 }
 
-async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+/**
+ * Combina o AbortSignal externo (cancelamento por unmount) com um timeout
+ * interno. Sem timeout, requests pendurados (ex: /xai esperando Ollama) deixam
+ * a UI travada em "Carregando..." indefinidamente.
+ */
+function withTimeout(externalSignal: AbortSignal | undefined, timeoutMs: number) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(new DOMException('Timeout', 'TimeoutError')), timeoutMs);
+  if (externalSignal) {
+    if (externalSignal.aborted) ctrl.abort(externalSignal.reason);
+    else externalSignal.addEventListener('abort', () => ctrl.abort(externalSignal.reason), { once: true });
+  }
+  return { signal: ctrl.signal, clear: () => clearTimeout(t) };
+}
+
+async function apiGet<T>(path: string, signal?: AbortSignal, timeoutMs = 15_000): Promise<T> {
+  const { signal: combined, clear } = withTimeout(signal, timeoutMs);
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, { signal, cache: 'no-store', headers: demoHeaders() });
+    res = await fetch(`${API_BASE}${path}`, { signal: combined, cache: 'no-store', headers: demoHeaders() });
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
+    if ((err as Error).name === 'TimeoutError') {
+      throw new ApiError({
+        status: 504,
+        mensagem: `Timeout (${timeoutMs / 1000}s) em ${path}.`,
+        fonteIndisponivel: 'api',
+        dica: 'Backend lento ou dependência externa pendurada (BCB/Ollama). Tente novamente ou ative DEMO_MODE=1.',
+      });
+    }
     throw new ApiError({
       status: 0,
       mensagem: `Falha de rede ao chamar ${path}: ${(err as Error).message}`,
       fonteIndisponivel: 'api',
       dica: 'O backend FastAPI está rodando? (npm run dev:backend)',
     });
+  } finally {
+    clear();
   }
   if (!res.ok) throw await parseError(res, path);
   return (await res.json()) as T;
@@ -176,8 +202,10 @@ export function fetchScreener(filters: ScreenerFilters = {}, signal?: AbortSigna
 export const fetchOferta = (id: string, signal?: AbortSignal) =>
   apiGet<Oferta>(`/api/v1/offer/${encodeURIComponent(id)}`, signal);
 
+// `/xai` chama Ollama (síntese textual) + BCB (curva DI base). Ambos podem ser lentos.
+// 30s cobre uma primeira inferência fria do qwen2.5-coder:7b sem deixar a UI pendurada para sempre.
 export const fetchXAI = (id: string, signal?: AbortSignal) =>
-  apiGet<XAIResponse>(`/api/v1/offer/${encodeURIComponent(id)}/xai`, signal);
+  apiGet<XAIResponse>(`/api/v1/offer/${encodeURIComponent(id)}/xai`, signal, 30_000);
 
 export const fetchPrimarioSecundario = (id: string, signal?: AbortSignal) =>
   apiGet<PrimarioSecundarioResponse>(

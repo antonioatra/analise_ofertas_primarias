@@ -38,7 +38,12 @@ export default function RaioXPage() {
   const [coordenadores, setCoordenadores] = useState<CoordenadorSindicato | null>(null);
   const [historico, setHistorico] = useState<any[]>([]);
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
+  const [erroXai, setErroXai] = useState<ReturnType<typeof propsDoErro> | null>(null);
+  const [xaiLoading, setXaiLoading] = useState(true);
 
+  // Etapa 1 — buscar a oferta (rápido). Renderiza o cabeçalho assim que chegar
+  // para o usuário não ficar olhando "Carregando motor XAI..." enquanto Ollama
+  // arrasta. Etapa 2 (efeito abaixo) carrega o XAI em segundo plano.
   useEffect(() => {
     const ctrl = new AbortController();
     (async () => {
@@ -53,15 +58,9 @@ export default function RaioXPage() {
           setErro({ mensagem: 'Nenhuma oferta disponível para análise.' });
           return;
         }
-        const [oApi, xApi] = await Promise.all([
-          fetchOferta(alvoId, ctrl.signal),
-          fetchXAI(alvoId, ctrl.signal),
-        ]);
+        const oApi = await fetchOferta(alvoId, ctrl.signal);
         setOferta(oApi);
-        setSintetica(xApi.sintetica_llm);
-        setXaiDrivers(xApi.drivers);
-        setCoordenadores(xApi.coordenadores ?? oApi.coordenadores ?? null);
-        setHistorico(xApi.historico_12m);
+        setCoordenadores(oApi.coordenadores ?? null);
       } catch (err) {
         if (isAbortError(err)) return;
         setErro(propsDoErro(err));
@@ -69,23 +68,52 @@ export default function RaioXPage() {
           const todasOfertas = gerar_ofertas_mercado();
           const quente = todasOfertas.find((o) => o.veredito === 'Quente') || todasOfertas[0];
           setOferta(quente);
-          setSintetica(gerar_sintetica_llm(quente.instituicao, quente.produto, quente.taxa, quente.veredito));
-          setXaiDrivers(gerar_xai_drivers(quente.taxa));
           setCoordenadores(quente.coordenadores ?? null);
-          setHistorico(gerar_historico_oferta(quente.taxa, 12));
         }
       }
     })();
     return () => ctrl.abort();
   }, [idParam]);
 
+  // Etapa 2 — buscar XAI separadamente (depende de Ollama + BCB, pode ser
+  // lento). fetchXAI tem timeout de 30s; se estourar, a página mostra
+  // ErroFonte e renderiza o resto. Em modo demo, cai pro mock determinístico.
+  useEffect(() => {
+    if (!oferta) return;
+    const ctrl = new AbortController();
+    setXaiLoading(true);
+    (async () => {
+      try {
+        const xApi = await fetchXAI(oferta.id, ctrl.signal);
+        setSintetica(xApi.sintetica_llm);
+        setXaiDrivers(xApi.drivers);
+        setHistorico(xApi.historico_12m);
+        if (xApi.coordenadores) setCoordenadores(xApi.coordenadores);
+        setErroXai(null);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        setErroXai(propsDoErro(err));
+        if (getDemoMode()) {
+          setSintetica(gerar_sintetica_llm(oferta.instituicao, oferta.produto, oferta.taxa, oferta.veredito));
+          setXaiDrivers(gerar_xai_drivers(oferta.taxa));
+          setHistorico(gerar_historico_oferta(oferta.taxa, 12));
+        }
+      } finally {
+        setXaiLoading(false);
+      }
+    })();
+    return () => ctrl.abort();
+  }, [oferta]);
+
   if (!oferta) {
     return (
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>
-        {erro ? <ErroFonte {...erro} /> : <div style={{ padding: '40px' }}>Carregando motor XAI...</div>}
+        {erro ? <ErroFonte {...erro} /> : <div style={{ padding: '40px' }}>Carregando dados da oferta…</div>}
       </div>
     );
   }
+
+  const hasXai = xaiDrivers.length > 0;
 
   // Formatação para gráfico Waterfall simples via BarChart manipulado
   const baseValue = 11.20; // do mockData
@@ -224,15 +252,25 @@ export default function RaioXPage() {
               <Info size={16} style={{ marginRight: '8px' }} /> SÍNTESE DO AGENTE LLM
             </div>
             <div style={{ fontSize: '16px', lineHeight: 1.7, color: '#d3e4fe' }}>
-              {sintetica}
+              {xaiLoading
+                ? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Ollama… (até ~30s na primeira chamada)</span>
+                : sintetica || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
             </div>
           </div>
+
+          {erroXai && <ErroFonte {...erroXai} />}
 
           {/* Gráfico Cascata / Waterfall */}
           <div style={{ background: 'var(--surface)', padding: '24px', borderRadius: '12px', border: '1px solid var(--border)' }}>
             <h3 style={{ marginBottom: '8px' }}>Decomposição XAI (Waterfall)</h3>
             <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>Entenda exatamente o que compõe a taxa desta oferta, fator por fator.</p>
-            
+
+            {!hasXai ? (
+              <div style={{ height: '350px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                {xaiLoading ? 'Carregando decomposição…' : 'Decomposição indisponível (Ollama/BCB fora do ar).'}
+              </div>
+            ) : (
+            <>
             <div style={{ height: '350px', width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={waterfallData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
@@ -272,6 +310,8 @@ export default function RaioXPage() {
                 })}
               </div>
             </div>
+            </>
+            )}
           </div>
 
         </div>
