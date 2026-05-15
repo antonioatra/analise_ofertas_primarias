@@ -9,13 +9,15 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-# Carrega .env.local do root do projeto antes de importar módulos que usam env
-# (BRAPI_TOKEN, GROQ_API_KEY, etc.). Idempotente — não sobrescreve env já setado.
+# Carrega .env (BRAPI_TOKEN, GROQ_API_KEY, etc.) antes de importar módulos
+# que usam env. Idempotente — não sobrescreve env já setado pelo shell.
+# Ordem: backend/.env (canônico, mora junto do .env.example) → root/.env.local
+# → root/.env. Quem chega primeiro vence (override=False).
 try:
     from dotenv import load_dotenv
     _root = Path(__file__).resolve().parent.parent.parent
-    for _envfile in (".env.local", ".env"):
-        _path = _root / _envfile
+    _backend = _root / "backend"
+    for _path in (_backend / ".env", _root / ".env.local", _root / ".env"):
         if _path.exists():
             load_dotenv(_path, override=False)
 except ImportError:

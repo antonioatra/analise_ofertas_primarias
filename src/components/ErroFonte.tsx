@@ -17,7 +17,8 @@ const FONTES_LABEL: Record<string, string> = {
   b3: 'B3',
   anbima: 'ANBIMA',
   brapi: 'BRAPI',
-  ollama: 'Ollama (LLM local)',
+  groq: 'Groq (LLM)',
+  llm: 'LLM',
   api: 'API local',
 };
 

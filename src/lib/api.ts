@@ -114,7 +114,7 @@ async function parseError(res: Response, path: string): Promise<ApiError> {
 
 /**
  * Combina o AbortSignal externo (cancelamento por unmount) com um timeout
- * interno. Sem timeout, requests pendurados (ex: /xai esperando Ollama) deixam
+ * interno. Sem timeout, requests pendurados (ex: /xai esperando o LLM) deixam
  * a UI travada em "Carregando..." indefinidamente.
  */
 function withTimeout(externalSignal: AbortSignal | undefined, timeoutMs: number) {
@@ -139,7 +139,7 @@ async function apiGet<T>(path: string, signal?: AbortSignal, timeoutMs = 15_000)
         status: 504,
         mensagem: `Timeout (${timeoutMs / 1000}s) em ${path}.`,
         fonteIndisponivel: 'api',
-        dica: 'Backend lento ou dependência externa pendurada (BCB/Ollama). Tente novamente ou ative DEMO_MODE=1.',
+        dica: 'Backend lento ou dependência externa pendurada (BCB/Groq). Tente novamente ou ative DEMO_MODE=1.',
       });
     }
     throw new ApiError({
@@ -202,10 +202,10 @@ export function fetchScreener(filters: ScreenerFilters = {}, signal?: AbortSigna
 export const fetchOferta = (id: string, signal?: AbortSignal) =>
   apiGet<Oferta>(`/api/v1/offer/${encodeURIComponent(id)}`, signal);
 
-// `/xai` chama Ollama (síntese textual) + BCB (curva DI base). Ambos podem ser lentos.
-// 30s cobre uma primeira inferência fria do qwen2.5-coder:7b sem deixar a UI pendurada para sempre.
+// `/xai` chama Groq (síntese textual via LLM hospedado) + BCB (curva DI base).
+// Groq normalmente responde em <1s; 20s cobre rate-limit/transientes sem deixar a UI pendurada.
 export const fetchXAI = (id: string, signal?: AbortSignal) =>
-  apiGet<XAIResponse>(`/api/v1/offer/${encodeURIComponent(id)}/xai`, signal, 30_000);
+  apiGet<XAIResponse>(`/api/v1/offer/${encodeURIComponent(id)}/xai`, signal, 20_000);
 
 export const fetchPrimarioSecundario = (id: string, signal?: AbortSignal) =>
   apiGet<PrimarioSecundarioResponse>(

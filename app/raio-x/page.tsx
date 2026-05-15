@@ -42,7 +42,7 @@ export default function RaioXPage() {
   const [xaiLoading, setXaiLoading] = useState(true);
 
   // Etapa 1 — buscar a oferta (rápido). Renderiza o cabeçalho assim que chegar
-  // para o usuário não ficar olhando "Carregando motor XAI..." enquanto Ollama
+  // para o usuário não ficar olhando "Carregando motor XAI..." enquanto o LLM
   // arrasta. Etapa 2 (efeito abaixo) carrega o XAI em segundo plano.
   useEffect(() => {
     const ctrl = new AbortController();
@@ -75,8 +75,8 @@ export default function RaioXPage() {
     return () => ctrl.abort();
   }, [idParam]);
 
-  // Etapa 2 — buscar XAI separadamente (depende de Ollama + BCB, pode ser
-  // lento). fetchXAI tem timeout de 30s; se estourar, a página mostra
+  // Etapa 2 — buscar XAI separadamente (depende de Groq + BCB). fetchXAI tem
+  // timeout de 20s; se estourar (rate-limit, BCB lento), a página mostra
   // ErroFonte e renderiza o resto. Em modo demo, cai pro mock determinístico.
   useEffect(() => {
     if (!oferta) return;
@@ -253,7 +253,7 @@ export default function RaioXPage() {
             </div>
             <div style={{ fontSize: '16px', lineHeight: 1.7, color: '#d3e4fe' }}>
               {xaiLoading
-                ? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Ollama… (até ~30s na primeira chamada)</span>
+                ? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Groq…</span>
                 : sintetica || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
             </div>
           </div>
@@ -267,7 +267,7 @@ export default function RaioXPage() {
 
             {!hasXai ? (
               <div style={{ height: '350px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                {xaiLoading ? 'Carregando decomposição…' : 'Decomposição indisponível (Ollama/BCB fora do ar).'}
+                {xaiLoading ? 'Carregando decomposição…' : 'Decomposição indisponível (Groq/BCB fora do ar).'}
               </div>
             ) : (
             <>
