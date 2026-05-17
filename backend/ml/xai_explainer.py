@@ -8,9 +8,8 @@ do LLM e é tratada à parte no endpoint.
 
 Substitui `mock_data.gerar_xai_drivers` (stub).
 
-## Decomposição (aditiva)
+## Decomposição RF (aditiva, em pp de TEA)
 
-A TEA da oferta é decomposta em:
     TEA = curva_di_base + premio_prazo + premio_credito
           + sentiment_30d + residual_emissor
 
@@ -20,14 +19,37 @@ condições da oferta primária, prêmio de escassez no canal, etc.).
 
 O driver de **sentiment 30d** entra apenas se houver notícias do
 emissor pontuáveis na janela; quando ausente, o residual absorve.
+
+## Decomposição RV (D15) — pontos de atratividade [0..100]
+
+Para IPO/Follow-on não existe TEA. Decompomos o **score de atratividade**
+partindo de 50 (mediano por construção) e somando deltas por critério:
+
+    atratividade = 50
+                 + delta_tamanho            (peso 0.10)
+                 + delta_coordenador        (peso 0.20)
+                 + delta_amplitude_faixa    (peso 0.15)
+                 + delta_excess_return_setor(peso 0.20)
+                 + delta_sentiment_30d      (peso conservador, fixo)
+                 + residual_emissor         (fecha a soma)
+
+Cada delta = `(score_1_5 - 3) × peso × ESCALA`. ESCALA traduz score 1-5
+em "pontos de atratividade": 1 ponto a menos no score = ESCALA pontos a
+menos no waterfall (escolhemos 20 → score 5 com peso 0.20 ⇒ +8 pontos).
 """
 from __future__ import annotations
 
 import logging
 from typing import Optional
 
+from backend.core.distribuicoes import (
+    confianca_de,
+    percentile_rank,
+    score_1_5_de_percentil,
+    score_por_bandas,
+)
 from backend.core.math_engine import to_tea
-from backend.core.models import Oferta, XAIDriver
+from backend.core.models import Oferta, OfertaRV, XAIDriver
 from backend.ml.sentiment_analyzer import SentimentAgregado, sentiment_emissor_30d
 
 logger = logging.getLogger(__name__)
@@ -243,4 +265,292 @@ def explain_oferta_rf_com_sentiment(
         cdi_anual=cdi_anual,
         ipca_anual=ipca_anual,
         sentiment=sent,
+    )
+
+
+# ============================================================
+# Variante RV (D15) — atratividade 0-100 em vez de TEA
+# ============================================================
+
+# Atratividade base (mediana da escala). Cada critério desloca para cima/baixo.
+_ATRATIVIDADE_BASE = 50.0
+
+# Conversão score_1_5 → pontos de atratividade: delta = (s-3) × peso × ESCALA.
+# Calibrado para que peso 0.20 com score extremo (1 ou 5) movimente ±8 pts.
+_ESCALA_PONTOS = 20.0
+
+# Pesos espelhados de scoring.PESOS_RV (mantidos locais para não acoplar imports).
+# Sentiment 30d entra como driver auxiliar com peso conservador (não consta em
+# scoring porque scoring é head-to-head, não solo). Soma dos pesos do waterfall
+# ≠ 1.0 — aqui estamos construindo *narrativa explicativa*, não score normalizado.
+_PESOS_RV_XAI = {
+    "tamanho": 0.10,
+    "coordenador": 0.20,
+    "amplitude_faixa": 0.15,
+    "excess_return_setor": 0.20,
+    "sentiment": 0.10,
+}
+
+
+def _delta_pontos(score_1_5: float, peso: float) -> float:
+    """Converte score 1-5 em pontos de atratividade vs midline 50."""
+    return (score_1_5 - 3.0) * peso * _ESCALA_PONTOS
+
+
+def _fmt_volume(v: float | None) -> str:
+    if v is None:
+        return "n/d"
+    if v >= 1e9:
+        return f"R$ {v/1e9:.2f} bi"
+    if v >= 1e6:
+        return f"R$ {v/1e6:.0f} mi"
+    return f"R$ {v:.0f}"
+
+
+def _driver_tamanho_rv(oferta: OfertaRV, dist_24m: list[float]) -> XAIDriver:
+    """Tamanho normalizado por percentil (R160 24m)."""
+    vol = oferta.valor_total_ofertado or 0.0
+    n = len(dist_24m)
+    if n == 0 or vol == 0.0:
+        return _signed_driver(
+            fator="Tamanho da oferta",
+            signed_pp=0.0,
+            explicacao=(
+                f"Volume {_fmt_volume(oferta.valor_total_ofertado)} — "
+                "sem distribuição histórica de R160 24m carregada (driver neutro)."
+            ),
+            confianca="baixa",
+        )
+    p = percentile_rank(vol, dist_24m)
+    s = score_1_5_de_percentil(p)
+    delta = _delta_pontos(s, _PESOS_RV_XAI["tamanho"])
+    return _signed_driver(
+        fator="Tamanho da oferta",
+        signed_pp=delta,
+        explicacao=(
+            f"Volume {_fmt_volume(vol)} no percentil {p*100:.0f} do R160 24m "
+            f"(N={n}). Tamanho percentilizado é proxy de demanda agregada e "
+            "liquidez pós-listagem."
+        ),
+        confianca=confianca_de(n, 730),
+    )
+
+
+def _driver_coordenador_rv(
+    oferta: OfertaRV, volumes_ytd: dict[str, float]
+) -> XAIDriver:
+    """Qualidade do coordenador líder via volume YTD do R160 12m."""
+    chave = oferta.cnpj_coordenador_lider or oferta.coordenador_lider or ""
+    volumes = list(volumes_ytd.values())
+    n = len(volumes)
+    if not chave or n < 2 or chave not in volumes_ytd:
+        return _signed_driver(
+            fator="Qualidade do coordenador",
+            signed_pp=0.0,
+            explicacao=(
+                f"Líder {oferta.coordenador_lider or '?'} não pareou com o R160 12m "
+                "(degradação consciente — score neutro)."
+            ),
+            confianca="baixa",
+        )
+    p = percentile_rank(volumes_ytd[chave], volumes)
+    s = score_1_5_de_percentil(p)
+    delta = _delta_pontos(s, _PESOS_RV_XAI["coordenador"])
+    return _signed_driver(
+        fator="Qualidade do coordenador",
+        signed_pp=delta,
+        explicacao=(
+            f"{oferta.coordenador_lider} no percentil {p*100:.0f} de volume "
+            f"coordenado no R160 12m (N={n}). Coordenadores recorrentes "
+            "tendem a precificar com menos dispersão."
+        ),
+        confianca=confianca_de(n, 365),
+    )
+
+
+def _driver_amplitude_faixa(oferta: OfertaRV) -> XAIDriver:
+    """Amplitude da faixa indicativa = (max-min)/midpoint."""
+    pmin, pmax = oferta.preco_minimo, oferta.preco_maximo
+    if pmin is None or pmax is None or pmin <= 0:
+        return _signed_driver(
+            fator="Amplitude da faixa de preço",
+            signed_pp=0.0,
+            explicacao="Faixa indicativa não publicada (driver neutro).",
+            confianca="baixa",
+        )
+    midpoint = (pmin + pmax) / 2
+    amp = (pmax - pmin) / midpoint if midpoint > 0 else 0.0
+    s = score_por_bandas(amp, [(0.0, 0.10, 5.0), (0.10, 0.20, 3.0), (0.20, 1e9, 1.0)], 3.0)
+    delta = _delta_pontos(s, _PESOS_RV_XAI["amplitude_faixa"])
+    return _signed_driver(
+        fator="Amplitude da faixa de preço",
+        signed_pp=delta,
+        explicacao=(
+            f"Faixa R$ {pmin:.2f}–{pmax:.2f} (amplitude {amp*100:.1f}% do midpoint). "
+            "Faixas estreitas (<10%) sinalizam pricing firme no bookbuilding."
+        ),
+        confianca="alta",  # fonte é o próprio prospecto
+    )
+
+
+def _driver_excess_return_setor(
+    oferta: OfertaRV,
+    excess_setor: dict[str, list[float]],
+    excess_ibov: list[float],
+) -> XAIDriver:
+    """Excess return histórico do setor (mediana D+30) — fallback Ibov."""
+    from math import exp
+
+    setor = oferta.setor
+    serie = excess_setor.get(setor) if setor else None
+    usou_fb = False
+    if not serie:
+        serie = excess_ibov
+        usou_fb = True
+    if not serie:
+        return _signed_driver(
+            fator="Excess return histórico do setor",
+            signed_pp=0.0,
+            explicacao="Sem histórico setorial nem Ibov carregado (driver neutro).",
+            confianca="baixa",
+        )
+    sorted_ = sorted(serie)
+    mid = len(sorted_) // 2
+    mediana = sorted_[mid] if len(sorted_) % 2 else (sorted_[mid - 1] + sorted_[mid]) / 2
+    z = mediana / 0.05
+    s = 1.0 + 4.0 / (1.0 + exp(-z))
+    delta = _delta_pontos(s, _PESOS_RV_XAI["excess_return_setor"])
+    suf = " (fallback Ibov)" if usou_fb else ""
+    conf = "media" if (usou_fb and len(serie) >= 20) else "baixa"
+    return _signed_driver(
+        fator="Excess return histórico do setor",
+        signed_pp=delta,
+        explicacao=(
+            f"Mediana de excess return D+30 = {mediana*100:+.2f}pp "
+            f"sobre {len(serie)} ofertas comparáveis{suf}. "
+            "Separa qualidade da oferta do regime de mercado."
+        ),
+        confianca=conf,
+    )
+
+
+def _driver_sentiment_rv(sentiment: SentimentAgregado | None) -> XAIDriver | None:
+    """Sentiment 30d das notícias do emissor — driver opcional (omitido se None)."""
+    if sentiment is None:
+        return None
+    s_1_5 = 3.0 + sentiment.media * 2.0  # média ∈ [-1,+1] → score ∈ [1, 5]
+    delta = _delta_pontos(s_1_5, _PESOS_RV_XAI["sentiment"])
+    n = sentiment.n_noticias
+    conf = "alta" if n >= 10 else ("media" if n >= 5 else "baixa")
+    direcao = "positivo" if sentiment.media > 0 else ("negativo" if sentiment.media < 0 else "neutro")
+    return _signed_driver(
+        fator="Sentiment de mercado (30d)",
+        signed_pp=delta,
+        explicacao=(
+            f"Média ponderada de {n} notícia(s) em {sentiment.periodo_dias}d "
+            f"(score {sentiment.media:+.2f}, {direcao}). Driver auxiliar; "
+            "scoring estrutural pesa mais."
+        ),
+        confianca=conf,
+    )
+
+
+def explain_oferta_rv(
+    oferta: OfertaRV,
+    *,
+    sentiment: Optional[SentimentAgregado] = None,
+    distribuicoes: Optional[dict[str, object]] = None,
+) -> list[XAIDriver]:
+    """Decompõe atratividade de uma oferta de Renda Variável em drivers.
+
+    Diferente do RF, não há TEA pra decompor — a saída é em **pontos de
+    atratividade** (0..100, mediana 50). Cada driver contribui um delta
+    auditável; o residual emissor fecha a soma.
+
+    Args:
+        oferta: OfertaRV (IPO/Follow-on/BDR).
+        sentiment: agregado 30d das notícias do emissor (opcional).
+        distribuicoes: chaves esperadas:
+            - `volume_ofertas_24m: list[float]` — R160 24m.
+            - `volume_coordenador_ytd: dict[chave, float]` — R160 12m por CNPJ/nome.
+            - `excess_return_setor: dict[setor, list[float]]`.
+            - `excess_return_ibov: list[float]`.
+            Sem essas chaves cada driver degrada para neutro com `confianca=baixa`
+            (decisão D12 — degradação consciente, sem esticar conector).
+
+    Returns:
+        Lista de XAIDrivers em ordem de exibição no waterfall:
+        base 50 → tamanho → coordenador → amplitude → excess return →
+        sentiment (se houver) → residual emissor.
+    """
+    distribuicoes = distribuicoes or {}
+    vol_dist = list(distribuicoes.get("volume_ofertas_24m") or [])
+    coord_dist = dict(distribuicoes.get("volume_coordenador_ytd") or {})
+    setor_dist = dict(distribuicoes.get("excess_return_setor") or {})
+    ibov_dist = list(distribuicoes.get("excess_return_ibov") or [])
+
+    drivers: list[XAIDriver] = [
+        XAIDriver(
+            fator="Atratividade-base (mediana setorial)",
+            impacto=round(_ATRATIVIDADE_BASE, 2),
+            tipo="base",
+            explicacao=(
+                "Ponto de partida 50 — uma oferta exatamente no meio da "
+                "distribuição histórica não some nem subtrai pontos."
+            ),
+            confianca="alta",
+        ),
+        _driver_tamanho_rv(oferta, vol_dist),
+        _driver_coordenador_rv(oferta, coord_dist),
+        _driver_amplitude_faixa(oferta),
+        _driver_excess_return_setor(oferta, setor_dist, ibov_dist),
+    ]
+
+    sent_driver = _driver_sentiment_rv(sentiment)
+    if sent_driver is not None:
+        drivers.append(sent_driver)
+
+    # Residual fecha a soma com uma âncora de atratividade qualitativa.
+    # Heurística enquanto o agregador R160 não estiver plugado: IPO=55
+    # (neutro, listagem nova), Follow-on=60 (já listada → menos incerteza).
+    # Quando vier o score 0-100 real, basta trocar a âncora.
+    ancora = 60.0 if oferta.tipo_oferta == "Follow-on" else 55.0
+
+    soma_drivers = sum(
+        d.impacto * (1 if d.tipo in ("base", "adicao") else -1) for d in drivers
+    )
+    residual_signed = ancora - soma_drivers
+    drivers.append(_signed_driver(
+        fator="Idiossincrasias do emissor (residual)",
+        signed_pp=residual_signed,
+        explicacao=(
+            f"Saldo que ajusta a soma à âncora de atratividade ({ancora:.0f} pts "
+            f"— tipo {oferta.tipo_oferta}): condições do prospecto, narrativa "
+            "do equity story e prêmio de escassez não capturados pelos drivers anteriores."
+        ),
+        confianca="baixa",
+    ))
+
+    return drivers
+
+
+def explain_oferta_rv_com_sentiment(
+    oferta: OfertaRV,
+    *,
+    distribuicoes: Optional[dict[str, object]] = None,
+) -> list[XAIDriver]:
+    """Wrapper que busca sentiment 30d antes de explicar (espelha o RF)."""
+    sent: SentimentAgregado | None = None
+    try:
+        sent = sentiment_emissor_30d(oferta.emissor)
+    except Exception as exc:  # noqa: BLE001
+        logger.info(
+            "xai_explainer: sentiment 30d falhou para %r (%s) — omitindo driver",
+            oferta.emissor, exc,
+        )
+
+    return explain_oferta_rv(
+        oferta,
+        sentiment=sent,
+        distribuicoes=distribuicoes,
     )

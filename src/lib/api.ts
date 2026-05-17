@@ -248,6 +248,14 @@ export function fetchOfertasRV(filters: RVFilters = {}, signal?: AbortSignal) {
   return apiGet<OfertasRVResponse>(`/api/v1/market/rv${qs ? `?${qs}` : ''}`, signal);
 }
 
+// D15 — Raio-X RV (oferta individual + waterfall de atratividade)
+export const fetchOfertaRV = (id: string, signal?: AbortSignal) =>
+  apiGet<OfertaRV>(`/api/v1/offer-rv/${encodeURIComponent(id)}`, signal);
+
+// 20s aqui pelos mesmos motivos do RF: chama Groq + CVM ao vivo.
+export const fetchXairv = (id: string, signal?: AbortSignal) =>
+  apiGet<XAIResponse>(`/api/v1/offer-rv/${encodeURIComponent(id)}/xai`, signal, 20_000);
+
 // Relatório Analítico
 
 export interface RelatorioFilters {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight } from 'lucide-react';
@@ -26,7 +26,16 @@ function pillVencedor(v: string) {
   return { bg: COR.na, color: COR.naTxt, label: 'n/a' };
 }
 
+// D15 — Next 16 exige Suspense ao redor de useSearchParams (prerender-safe).
 export default function ComparePage() {
+  return (
+    <Suspense fallback={<div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>Carregando…</div>}>
+      <ComparePageContent />
+    </Suspense>
+  );
+}
+
+function ComparePageContent() {
   const params = useSearchParams();
   const idA = params.get('a');
   const idB = params.get('b');

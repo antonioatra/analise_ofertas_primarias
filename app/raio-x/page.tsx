@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FileSearch, ArrowLeft, Info, CheckCircle2, TrendingUp, Users } from 'lucide-react';
 import {
@@ -18,6 +18,7 @@ import { SeloConfianca } from '@/src/components/SeloConfianca';
 import { fetchOferta, fetchScreener, fetchXAI, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, LineChart, Line } from 'recharts';
+import RaioXRV from './_RaioXRV';
 
 // D14 — confiança agregada do waterfall = pior dos drivers (residual costuma puxar pra baixa).
 // Reflete o conservadorismo do D12: nenhum número derivado é mais confiável que sua âncora mais fraca.
@@ -28,10 +29,26 @@ function menorConfianca(drivers: XAIDriver[]) {
   return niveis.reduce((min, c) => (ordem[c] < ordem[min] ? c : min), niveis[0]);
 }
 
+// D15 — Next 16 exige que useSearchParams esteja sob Suspense pra permitir
+// prerender estático do shell da página. Router fino + variantes (RF/RV)
+// como filhos.
 export default function RaioXPage() {
+  return (
+    <Suspense fallback={<div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>Carregando…</div>}>
+      <RaioXRouter />
+    </Suspense>
+  );
+}
+
+function RaioXRouter() {
   const searchParams = useSearchParams();
   const idParam = searchParams.get('id');
+  const tipo = (searchParams.get('tipo') || 'rf').toLowerCase();
+  if (tipo === 'rv') return <RaioXRV idParam={idParam} />;
+  return <RaioXRF idParam={idParam} />;
+}
 
+function RaioXRF({ idParam }: { idParam: string | null }) {
   const [oferta, setOferta] = useState<Oferta | null>(null);
   const [sintetica, setSintetica] = useState('');
   const [xaiDrivers, setXaiDrivers] = useState<XAIDriver[]>([]);

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { TrendingUp, Search } from 'lucide-react';
+import { TrendingUp, Search, FileSearch } from 'lucide-react';
 import { gerar_ofertas_rv, OfertaRV } from '@/src/data/mockData';
 import { fetchOfertasRV, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
@@ -169,6 +169,7 @@ export default function RendaVariavelPage() {
               <th>Volume</th>
               <th>Coordenador</th>
               <th>Status</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -218,6 +219,19 @@ export default function RendaVariavelPage() {
                 <td style={{ fontSize: '12px' }}>{o.coordenador_lider || '—'}</td>
                 <td>
                   <span style={statusPill(o.status)}>{o.status}</span>
+                </td>
+                <td>
+                  <a
+                    href={`/raio-x?id=${encodeURIComponent(o.id)}&tipo=rv`}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: '4px',
+                      fontSize: '12px', color: 'var(--primary-light)',
+                      textDecoration: 'none', whiteSpace: 'nowrap',
+                    }}
+                    title="Abrir Raio-X (decomposição XAI da atratividade)"
+                  >
+                    <FileSearch size={14} /> Raio-X
+                  </a>
                 </td>
               </tr>
             ))}

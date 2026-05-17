@@ -716,7 +716,7 @@ export interface PontoCurvaDI {
   '90d_atras': number;
 }
 
-export type ConfiancaScore = 'baixa' | 'media' | 'alta';
+// `ConfiancaScore` já é declarado acima (linha 155) — não redeclarar.
 
 export interface AnomalyFlag {
   criterio: string;

@@ -626,6 +626,142 @@ def get_ofertas_rv(
 
 
 # ============================================================
+# Oferta RV individual + Raio-X RV (D15)
+# ============================================================
+
+
+def _achar_oferta_rv(oferta_id: str, *, demo: bool) -> OfertaRV:
+    """Busca uma OfertaRV por id na CVM R160 ao vivo. Em demo, cai pro mock.
+
+    Diferente do RF (mock curado in-process), RV é fetched on-demand.
+    A lista vem da CVM, então fica em cache HTTP no conector. Tamanho
+    pequeno (dezenas/ano) — varrer a lista pra um único id é OK.
+    """
+    ofertas = fetch_ofertas_rv_cvm(apenas_em_distribuicao=False, limit=200)
+    if not ofertas:
+        if demo:
+            ofertas = gerar_ofertas_rv_mock()
+        else:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "erro": "CVM Resolução 160 (RV) indisponível",
+                    "fonte_indisponivel": "cvm",
+                    "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+                },
+            )
+    ofertas = _enriquecer_com_brapi(ofertas)
+    for o in ofertas:
+        if o.id == oferta_id:
+            return o
+    raise HTTPException(status_code=404, detail=f"Oferta RV {oferta_id} não encontrada.")
+
+
+@app.get("/api/v1/offer-rv/{oferta_id}", response_model=OfertaRV)
+def get_oferta_rv(oferta_id: str, request: Request):
+    """Detalhe de uma oferta primária RV (IPO/Follow-on/BDR).
+
+    Modo normal: 503 se CVM indisponível.
+    Modo demo: cai pra `gerar_ofertas_rv_mock()`.
+    """
+    return _achar_oferta_rv(oferta_id, demo=is_demo_mode(request))
+
+
+PROMPT_SINTESE_RAIOX_RV = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
+oferta primária de renda variável para um relatório de raio-X.
+
+Escreva 2-3 frases em português brasileiro, técnico mas acessível, sobre por que esta \
+oferta merece atenção. Use APENAS os dados abaixo. Não invente números.
+
+# Oferta
+Emissor: {emissor}
+Tipo: {tipo_oferta}
+Setor: {setor}
+Faixa indicativa: {faixa}
+Volume ofertado: {volume}
+Coordenador líder: {coordenador}
+Status: {status}
+
+# Síntese (2-3 frases):"""
+
+
+@app.get("/api/v1/offer-rv/{oferta_id}/xai", response_model=XAIResponse)
+def get_xai_rv(oferta_id: str, request: Request):
+    """Decomposição waterfall de atratividade RV + síntese textual.
+
+    Drivers numéricos vêm de `xai_explainer.explain_oferta_rv_com_sentiment`:
+    base 50 (mediana setorial) + tamanho percentilizado + qualidade
+    coordenador + amplitude da faixa + excess return setor + sentiment
+    30d (best-effort) + residual emissor. Política v4: nenhum valor
+    numérico vem do LLM.
+
+    Modo normal: 503 se CVM (oferta) ou LLM (síntese) indisponível.
+    Modo demo: drivers neutros + síntese determinística.
+    """
+    from backend.ml.llm_client import LLMUnavailable, generate as llm_generate
+    from backend.ml.xai_explainer import explain_oferta_rv_com_sentiment
+
+    demo = is_demo_mode(request)
+    oferta = _achar_oferta_rv(oferta_id, demo=demo)
+
+    # D15: agregador R160 ainda não plugado (planejado v1). Sem distribuições,
+    # os drivers degradam para "neutro + confianca=baixa" — decisão D12
+    # de degradação consciente. Quando o agregador chegar, é só passar:
+    # distribuicoes={"volume_ofertas_24m": [...], ...}
+    drivers = explain_oferta_rv_com_sentiment(oferta, distribuicoes=None)
+
+    faixa = "—"
+    if oferta.preco_minimo is not None and oferta.preco_maximo is not None:
+        faixa = f"R$ {oferta.preco_minimo:.2f}–{oferta.preco_maximo:.2f}"
+    volume = "—"
+    if oferta.valor_total_ofertado:
+        volume = (
+            f"R$ {oferta.valor_total_ofertado/1e9:.2f} bi"
+            if oferta.valor_total_ofertado >= 1e9
+            else f"R$ {oferta.valor_total_ofertado/1e6:.0f} mi"
+        )
+
+    prompt = PROMPT_SINTESE_RAIOX_RV.format(
+        emissor=oferta.emissor,
+        tipo_oferta=oferta.tipo_oferta,
+        setor=oferta.setor or "n/d",
+        faixa=faixa,
+        volume=volume,
+        coordenador=oferta.coordenador_lider or "n/d",
+        status=oferta.status,
+    )
+
+    fonte: Literal["groq", "mock_demo"]
+    try:
+        sintetica = llm_generate(prompt)
+        fonte = "groq"
+    except LLMUnavailable as exc:
+        if not demo:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "erro": "LLM (Groq) indisponível — síntese do raio-X exige LLM",
+                    "fonte_indisponivel": "groq",
+                    "dica": "Verifique GROQ_API_KEY no backend/.env ou ative DEMO_MODE=1.",
+                },
+            ) from exc
+        sintetica = (
+            f"{oferta.emissor} ({oferta.tipo_oferta}) — síntese determinística "
+            "indisponível no modo demo. Reative o LLM para o texto completo."
+        )
+        fonte = fonte_mock_demo()  # type: ignore[assignment]
+
+    return XAIResponse(
+        oferta_id=oferta.id,
+        sintetica_llm=sintetica,
+        drivers=drivers,
+        historico_12m=[],  # RV não tem "histórico da oferta" — gráfico desabilitado no frontend
+        fonte_sintese=fonte,
+        coordenadores=oferta.coordenadores,
+    )
+
+
+# ============================================================
 # Comparador head-to-head (Diferencial 7)
 # ============================================================
 
