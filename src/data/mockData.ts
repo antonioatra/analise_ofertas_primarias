@@ -716,6 +716,29 @@ export interface PontoCurvaDI {
   '90d_atras': number;
 }
 
+export type ConfiancaScore = 'baixa' | 'media' | 'alta';
+
+export interface AnomalyFlag {
+  criterio: string;
+  valor: number;
+  z_score: number;
+  magnitude: 'moderada' | 'forte' | 'extrema';
+  confianca: ConfiancaScore;
+  explicacao: string;
+}
+
+export interface Oportunidade {
+  oferta_id: string;
+  emissor: string;
+  tipo_oferta: string;
+  flag: AnomalyFlag;
+  score_qualidade: number;
+  mediana_tipo: number;
+  motivo: 'score_acima_da_mediana' | 'residual_anomalo_explicavel' | 'ambos';
+  acionavel: boolean;
+  explicacao: string;
+}
+
 export interface RelatorioAnalitico {
   id: string;
   gerado_em: string;
@@ -727,6 +750,7 @@ export interface RelatorioAnalitico {
   top_ofertas_rf: Oferta[];
   top_ofertas_rv: OfertaRV[];
   anomalias: Anomalia[];
+  oportunidades?: Oportunidade[];
   noticias_destaque: Array<{
     titulo: string;
     fonte: string;

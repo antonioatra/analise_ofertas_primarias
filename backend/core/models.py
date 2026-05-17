@@ -372,6 +372,11 @@ class RelatorioAnalitico(BaseModel):
     # §3 Anomalias
     anomalias: list[Anomalia]
 
+    # §3b D14.5 — Oportunidades (composição score+anomaly).
+    # Vazio até o agregador de distribuições reais (R160 cache 90d) estar
+    # plugado; opcional sem quebrar contrato do frontend.
+    oportunidades: list["Oportunidade"] = Field(default_factory=list)
+
     # §4 Contexto de notícias
     noticias_destaque: list[Noticia]
 
@@ -482,3 +487,36 @@ class ComparacaoScore(BaseModel):
     vencedor_geral: VencedorCriterio
     sintese: str
     alerta_compatibilidade: str | None = None
+
+
+# ============================================================
+# D14.5 — Opportunity (Camada 3: composição score + anomaly)
+# ============================================================
+
+
+class Oportunidade(BaseModel):
+    """Composição de Camada 1 (scoring) + Camada 2 (anomaly).
+
+    Regra D14.5: `anomaly_flag AND (score_qualidade ≥ mediana_tipo OR
+    residual_anomalo_é_explicável)`. Anomalias com `confianca: baixa`
+    nunca viram oportunidade *acionável* (overfitting narrativo bloqueado
+    por construção, ver opportunity.py docstring).
+    """
+    oferta_id: str
+    emissor: str
+    tipo_oferta: str                          # "Debênture", "CRI", etc.
+    flag: AnomalyFlag                         # anomalia que disparou
+    score_qualidade: float = Field(ge=0, le=100)  # score_oportunidade da oferta
+    mediana_tipo: float = Field(ge=0, le=100)     # mediana do mesmo tipo no recorte
+    motivo: Literal[
+        "score_acima_da_mediana",
+        "residual_anomalo_explicavel",
+        "ambos",
+    ]
+    acionavel: bool                            # False se confianca=baixa
+    explicacao: str
+
+
+# Resolve forward ref de `RelatorioAnalitico.oportunidades` (Oportunidade está
+# definida depois do RelatorioAnalitico para manter o agrupamento por camada).
+RelatorioAnalitico.model_rebuild()

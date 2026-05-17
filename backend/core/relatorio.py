@@ -23,10 +23,13 @@ from .models import (
     Noticia,
     Oferta,
     OfertaRV,
+    Oportunidade,
     PontoCurvaDI,
     RelatorioAnalitico,
     Termometro,
+    XAIDriver,
 )
+from .opportunity import detectar_oportunidades
 
 logger = logging.getLogger(__name__)
 
@@ -295,6 +298,8 @@ def gerar_relatorio(
     anomalias: list[Anomalia],
     noticias: list[Noticia],
     demo_mode: bool = False,
+    drivers_xai_por_oferta: dict[str, list[XAIDriver]] | None = None,
+    distribuicoes_anomalia: dict[str, object] | None = None,
 ) -> RelatorioAnalitico:
     """Monta o relatório analítico aplicando filtros e gerando síntese.
 
@@ -336,6 +341,18 @@ def gerar_relatorio(
         sintese = _sintese_deterministica(termometro, top_rf, top_rv, anomalias, noticias)
         fonte_sintese = "deterministico"
 
+    oportunidades: list[Oportunidade] = []
+    if drivers_xai_por_oferta and distribuicoes_anomalia:
+        try:
+            oportunidades = detectar_oportunidades(
+                top_rf,
+                drivers_xai_por_oferta,
+                distribuicoes_anomalia,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao detectar oportunidades — seguindo sem o bloco")
+            oportunidades = []
+
     return RelatorioAnalitico(
         id=f"REL-{uuid.uuid4().hex[:8].upper()}",
         gerado_em=datetime.now(timezone.utc),
@@ -347,6 +364,7 @@ def gerar_relatorio(
         top_ofertas_rf=top_rf,
         top_ofertas_rv=top_rv,
         anomalias=anomalias,
+        oportunidades=oportunidades,
         noticias_destaque=noticias[:5],
         sintese_executiva=sintese,
         sintese_fonte=fonte_sintese,
