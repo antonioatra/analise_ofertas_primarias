@@ -420,6 +420,43 @@ export interface ComparacaoOfertas {
 }
 
 // ============================================================
+// COMPARADOR v2 (D16) — espelho de backend.core.models.ComparacaoScore
+// ============================================================
+
+export type TipoComparacao = 'rf' | 'rv' | 'fii_emissao';
+
+export interface CriterioScore {
+  criterio: string;
+  valor: number | null;
+  expressao: string;
+  fonte_url: string;
+  data_coleta: string;
+  amostra: number;
+  confianca: ConfiancaScore;
+  valor_display: string;
+  valor_oferta_a: string | null;
+  valor_oferta_b: string | null;
+  vencedor: VencedorCriterio;
+  peso: number;
+  explicacao: string;
+  flag_curado: boolean;
+}
+
+export interface ComparacaoScore {
+  oferta_a_id: string;
+  oferta_b_id: string;
+  tipo: TipoComparacao;
+  criterios: CriterioScore[];
+  score_a: number;
+  score_b: number;
+  vencedor_geral: VencedorCriterio;
+  sintese: string;
+  alerta_compatibilidade: string | null;
+  recomendacao_conservador: string | null;  // só RF
+  recomendacao_arrojado: string | null;     // só RF
+}
+
+// ============================================================
 // LLM SÍNTESE & XAI
 // ============================================================
 

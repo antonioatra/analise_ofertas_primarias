@@ -3,10 +3,13 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight } from 'lucide-react';
-import { fetchCompare, fetchOferta, isAbortError } from '@/src/lib/api';
+import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight, ShieldAlert } from 'lucide-react';
+import { fetchCompare, fetchOferta, fetchOfertaRV, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
-import type { ComparacaoOfertas, Oferta } from '@/src/data/mockData';
+import { SeloConfianca } from '@/src/components/SeloConfianca';
+import type { ComparacaoScore, Oferta, OfertaRV } from '@/src/data/mockData';
+
+type TipoCompare = 'rf' | 'rv';
 
 const COR = {
   vencedor: 'rgba(78, 222, 163, 0.18)',
@@ -35,56 +38,96 @@ export default function ComparePage() {
   );
 }
 
+interface CardData {
+  id: string;
+  titulo: string;
+  subtitulo: string;
+}
+
+function toCard(o: Oferta | OfertaRV, tipo: TipoCompare): CardData {
+  if (tipo === 'rv') {
+    const rv = o as OfertaRV;
+    const faixa =
+      rv.preco_minimo != null && rv.preco_maximo != null
+        ? `R$ ${rv.preco_minimo.toFixed(2)}–${rv.preco_maximo.toFixed(2)}`
+        : '—';
+    return {
+      id: rv.id,
+      titulo: rv.emissor,
+      subtitulo: `${rv.tipo_oferta}${rv.setor ? ` · ${rv.setor}` : ''} · ${faixa}`,
+    };
+  }
+  const rf = o as Oferta;
+  return {
+    id: rf.id,
+    titulo: rf.emissor,
+    subtitulo: `${rf.tipo} · ${rf.indexador} ${rf.taxa}${rf.unidade} · ${rf.prazo_label}`,
+  };
+}
+
 function ComparePageContent() {
   const params = useSearchParams();
   const idA = params.get('a');
   const idB = params.get('b');
+  const tipoParam = (params.get('tipo') || 'rf').toLowerCase();
+  const tipo: TipoCompare = tipoParam === 'rv' ? 'rv' : 'rf';
 
-  const [comp, setComp] = useState<ComparacaoOfertas | null>(null);
-  const [a, setA] = useState<Oferta | null>(null);
-  const [b, setB] = useState<Oferta | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  // Validação derivada — não vai pra state pra não cascatear renders no effect.
+  const erroValidacao: string | null =
+    !idA || !idB
+      ? 'IDs de oferta não informados. Use /compare?a=...&b=...&tipo=rf|rv.'
+      : idA === idB
+        ? 'Os dois IDs precisam ser diferentes.'
+        : null;
+
+  const [comp, setComp] = useState<ComparacaoScore | null>(null);
+  const [a, setA] = useState<CardData | null>(null);
+  const [b, setB] = useState<CardData | null>(null);
   const [erroFonte, setErroFonte] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
-    if (!idA || !idB) {
-      setErro('IDs de oferta não informados. Use /compare?a=OF-XXXX&b=OF-YYYY.');
-      return;
-    }
-    if (idA === idB) {
-      setErro('Os dois IDs precisam ser diferentes.');
-      return;
-    }
+    if (erroValidacao || !idA || !idB) return;
     const ctrl = new AbortController();
     (async () => {
       try {
-        const [c, oa, ob] = await Promise.all([
-          fetchCompare(idA, idB, ctrl.signal),
-          fetchOferta(idA, ctrl.signal),
-          fetchOferta(idB, ctrl.signal),
-        ]);
-        setComp(c);
-        setA(oa);
-        setB(ob);
+        if (tipo === 'rv') {
+          const [c, oa, ob] = await Promise.all([
+            fetchCompare(idA, idB, 'rv', ctrl.signal),
+            fetchOfertaRV(idA, ctrl.signal),
+            fetchOfertaRV(idB, ctrl.signal),
+          ]);
+          setComp(c);
+          setA(toCard(oa, 'rv'));
+          setB(toCard(ob, 'rv'));
+        } else {
+          const [c, oa, ob] = await Promise.all([
+            fetchCompare(idA, idB, 'rf', ctrl.signal),
+            fetchOferta(idA, ctrl.signal),
+            fetchOferta(idB, ctrl.signal),
+          ]);
+          setComp(c);
+          setA(toCard(oa, 'rf'));
+          setB(toCard(ob, 'rf'));
+        }
       } catch (err) {
         if (isAbortError(err)) return;
         setErroFonte(propsDoErro(err));
       }
     })();
     return () => ctrl.abort();
-  }, [idA, idB]);
+  }, [idA, idB, tipo, erroValidacao]);
 
-  if (erro) {
+  if (erroValidacao) {
     return (
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>
         <Link href="/screener" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px' }}>
-          <ArrowLeft size={16} /> Voltar para o Screener
+          <ArrowLeft size={16} /> Voltar
         </Link>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--danger)', borderRadius: '12px', padding: '32px' }}>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
             <AlertTriangle color="var(--danger)" /> Erro
           </h2>
-          <p style={{ color: 'var(--text-secondary)' }}>{erro}</p>
+          <p style={{ color: 'var(--text-secondary)' }}>{erroValidacao}</p>
         </div>
       </div>
     );
@@ -93,8 +136,8 @@ function ComparePageContent() {
   if (!comp || !a || !b) {
     return (
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 0' }}>
-        <Link href="/screener" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px' }}>
-          <ArrowLeft size={16} /> Voltar para o Screener
+        <Link href={tipo === 'rv' ? '/renda-variavel' : '/screener'} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px' }}>
+          <ArrowLeft size={16} /> Voltar
         </Link>
         {erroFonte ? <ErroFonte {...erroFonte} /> : <div style={{ padding: '40px' }}>Carregando comparação…</div>}
       </div>
@@ -105,19 +148,36 @@ function ComparePageContent() {
   const aVence = vencedor === 'A';
   const bVence = vencedor === 'B';
   const empate = vencedor === 'empate';
+  const voltarHref = tipo === 'rv' ? '/renda-variavel' : '/screener';
+  const raioXHref = (id: string) => (tipo === 'rv' ? `/raio-x?id=${id}&tipo=rv` : `/raio-x?id=${id}`);
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-      <Link href="/screener" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px', textDecoration: 'none' }}>
-        <ArrowLeft size={16} /> Voltar para o Screener
+      <Link href={voltarHref} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '24px', fontSize: '14px', textDecoration: 'none' }}>
+        <ArrowLeft size={16} /> Voltar
       </Link>
 
-      <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-        <GitCompare style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
-        Comparador Head-to-Head
-      </h1>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+        <h1 className="flex items-center" style={{ margin: 0 }}>
+          <GitCompare style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          Comparador Head-to-Head
+        </h1>
+        <span style={{
+          fontFamily: "'Space Grotesk'",
+          fontSize: '11px',
+          fontWeight: 700,
+          letterSpacing: '0.08em',
+          padding: '4px 10px',
+          borderRadius: '6px',
+          background: tipo === 'rv' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(96, 165, 250, 0.15)',
+          color: tipo === 'rv' ? '#a78bfa' : '#60a5fa',
+          border: `1px solid ${tipo === 'rv' ? 'rgba(167, 139, 250, 0.35)' : 'rgba(96, 165, 250, 0.35)'}`,
+        }}>
+          {tipo === 'rv' ? 'RV — IPO/FOLLOW-ON' : 'RF — OFERTAS PRIMÁRIAS'}
+        </span>
+      </div>
       <p style={{ marginBottom: '32px' }}>
-        Decomposição por critério ponderado. {empate ? 'Resultado: empate técnico.' : `Vencedor: oferta ${vencedor}.`}
+        Decomposição por critério ponderado ({comp.criterios.length} critérios). {empate ? 'Resultado: empate técnico.' : `Vencedor: oferta ${vencedor}.`}
       </p>
 
       {comp.alerta_compatibilidade && (
@@ -141,7 +201,7 @@ function ComparePageContent() {
 
       {/* Cards lado a lado com score + vencedor */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: '24px', marginBottom: '32px', alignItems: 'stretch' }}>
-        <OfertaCard label="A" oferta={a} score={comp.score_a} vence={aVence} />
+        <OfertaCard label="A" card={a} score={comp.score_a} vence={aVence} />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}>
           {empate ? <Equal size={32} color="var(--warning)" /> : <Trophy size={32} color="var(--success)" />}
           <div style={{ fontFamily: "'Space Grotesk'", fontSize: '13px', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
@@ -151,7 +211,7 @@ function ComparePageContent() {
             </span>
           </div>
         </div>
-        <OfertaCard label="B" oferta={b} score={comp.score_b} vence={bVence} />
+        <OfertaCard label="B" card={b} score={comp.score_b} vence={bVence} />
       </div>
 
       {/* Síntese */}
@@ -177,8 +237,8 @@ function ComparePageContent() {
           <thead>
             <tr style={{ background: 'var(--surface-hover)' }}>
               <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>CRITÉRIO</th>
-              <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>A — {a.emissor}</th>
-              <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>B — {b.emissor}</th>
+              <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>A — {a.titulo}</th>
+              <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>B — {b.titulo}</th>
               <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>VENCE</th>
               <th style={{ padding: '12px 16px', textAlign: 'right', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>PESO</th>
             </tr>
@@ -186,10 +246,27 @@ function ComparePageContent() {
           <tbody>
             {comp.criterios.map((crit, i) => {
               const pill = pillVencedor(crit.vencedor);
+              // valor_oferta_a/b prioritário; fallback para valor_display
+              const valA = crit.valor_oferta_a ?? crit.valor_display ?? '—';
+              const valB = crit.valor_oferta_b ?? crit.valor_display ?? '—';
               return (
                 <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
                   <td style={{ padding: '14px 16px', verticalAlign: 'top' }}>
-                    <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{crit.criterio}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{crit.criterio}</span>
+                      <SeloConfianca nivel={crit.confianca} compact />
+                      {crit.flag_curado && (
+                        <span title="Valor neutro por falta de dado na janela viva (degradação consciente)" style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '4px',
+                          fontSize: '10px', color: 'var(--warning)',
+                          background: 'rgba(245, 158, 11, 0.10)',
+                          border: '1px solid rgba(245, 158, 11, 0.30)',
+                          padding: '1px 6px', borderRadius: '4px', letterSpacing: '0.04em',
+                        }}>
+                          <ShieldAlert size={10} /> CURADO
+                        </span>
+                      )}
+                    </div>
                     <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', lineHeight: 1.5 }}>
                       {crit.explicacao}
                     </div>
@@ -201,7 +278,7 @@ function ComparePageContent() {
                     color: crit.vencedor === 'A' ? 'var(--success)' : 'var(--text-primary)',
                     fontWeight: crit.vencedor === 'A' ? 600 : 400,
                   }}>
-                    {crit.valor_a}
+                    {valA}
                   </td>
                   <td style={{
                     padding: '14px 16px',
@@ -210,7 +287,7 @@ function ComparePageContent() {
                     color: crit.vencedor === 'B' ? 'var(--success)' : 'var(--text-primary)',
                     fontWeight: crit.vencedor === 'B' ? 600 : 400,
                   }}>
-                    {crit.valor_b}
+                    {valB}
                   </td>
                   <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                     <span style={{
@@ -235,28 +312,32 @@ function ComparePageContent() {
         </table>
       </div>
 
-      {/* Recomendações por perfil */}
-      <h3 style={{ marginBottom: '16px' }}>Recomendações por perfil</h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '32px' }}>
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', borderLeft: '3px solid var(--success)' }}>
-          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--success)', letterSpacing: '0.05em', marginBottom: '12px' }}>
-            🛡 CONSERVADOR
+      {/* Recomendações por perfil — só RF (RV/FII não geram) */}
+      {comp.recomendacao_conservador && comp.recomendacao_arrojado && (
+        <>
+          <h3 style={{ marginBottom: '16px' }}>Recomendações por perfil</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '32px' }}>
+            <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', borderLeft: '3px solid var(--success)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--success)', letterSpacing: '0.05em', marginBottom: '12px' }}>
+                🛡 CONSERVADOR
+              </div>
+              <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: comp.recomendacao_conservador.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+            </div>
+            <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', borderLeft: '3px solid var(--warning)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--warning)', letterSpacing: '0.05em', marginBottom: '12px' }}>
+                ⚡ ARROJADO
+              </div>
+              <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: comp.recomendacao_arrojado.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+            </div>
           </div>
-          <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: comp.recomendacao_conservador.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
-        </div>
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', borderLeft: '3px solid var(--warning)' }}>
-          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--warning)', letterSpacing: '0.05em', marginBottom: '12px' }}>
-            ⚡ ARROJADO
-          </div>
-          <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: comp.recomendacao_arrojado.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
-        </div>
-      </div>
+        </>
+      )}
 
       <div style={{ display: 'flex', gap: '12px' }}>
-        <Link href={`/raio-x?id=${a.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
+        <Link href={raioXHref(a.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
           Raio-X de A <ChevronRight size={14} />
         </Link>
-        <Link href={`/raio-x?id=${b.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
+        <Link href={raioXHref(b.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
           Raio-X de B <ChevronRight size={14} />
         </Link>
       </div>
@@ -264,7 +345,7 @@ function ComparePageContent() {
   );
 }
 
-function OfertaCard({ label, oferta, score, vence }: { label: 'A' | 'B'; oferta: Oferta; score: number; vence: boolean }) {
+function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: CardData; score: number; vence: boolean }) {
   return (
     <div style={{
       background: vence ? 'linear-gradient(to bottom, rgba(78, 222, 163, 0.06), var(--surface))' : 'var(--surface)',
@@ -282,9 +363,9 @@ function OfertaCard({ label, oferta, score, vence }: { label: 'A' | 'B'; oferta:
         }}>{label}</span>
         {vence && <Trophy size={20} color="var(--success)" />}
       </div>
-      <div style={{ fontSize: '20px', fontWeight: 600, marginBottom: '4px' }}>{oferta.emissor}</div>
+      <div style={{ fontSize: '20px', fontWeight: 600, marginBottom: '4px' }}>{card.titulo}</div>
       <div style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px' }}>
-        {oferta.tipo} · {oferta.indexador} {oferta.taxa}{oferta.unidade} · {oferta.prazo_label}
+        {card.subtitulo}
       </div>
       <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.04em', marginBottom: '4px' }}>
         SCORE PONDERADO

@@ -487,6 +487,9 @@ class ComparacaoScore(BaseModel):
     vencedor_geral: VencedorCriterio
     sintese: str
     alerta_compatibilidade: str | None = None
+    # Recomendações por perfil — só RF (comparator v1 produz; RV/FII não).
+    recomendacao_conservador: str | None = None
+    recomendacao_arrojado: str | None = None
 
 
 # ============================================================

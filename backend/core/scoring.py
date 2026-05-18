@@ -153,6 +153,8 @@ def _comparar_rf(a: Oferta, b: Oferta, cdi_anual: float, ipca_anual: float) -> C
         vencedor_geral=legacy.vencedor_geral,
         sintese=legacy.sintese,
         alerta_compatibilidade=legacy.alerta_compatibilidade,
+        recomendacao_conservador=legacy.recomendacao_conservador,
+        recomendacao_arrojado=legacy.recomendacao_arrojado,
     )
 
 

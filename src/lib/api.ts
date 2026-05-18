@@ -9,10 +9,11 @@
 
 import type {
   CenarioMacro,
-  ComparacaoOfertas,
+  ComparacaoScore,
   Oferta,
   OfertaRV,
   RelatorioAnalitico,
+  TipoComparacao,
   XAIDriver,
 } from '@/src/data/mockData';
 import { getDemoMode } from '@/src/lib/demoMode';
@@ -216,9 +217,16 @@ export const fetchPrimarioSecundario = (id: string, signal?: AbortSignal) =>
 export const postChat = (message: string, context?: string, signal?: AbortSignal) =>
   apiPost<{ response: string }>('/api/v1/chat', { message, context }, signal);
 
-export const fetchCompare = (idA: string, idB: string, signal?: AbortSignal) =>
-  apiGet<ComparacaoOfertas>(
-    `/api/v1/compare?id_a=${encodeURIComponent(idA)}&id_b=${encodeURIComponent(idB)}`,
+// D16 — multi-tipo: ?tipo=rf|rv. RV ainda sem distribuições reais (R160 plugado
+// na v1) → critérios derivados degradam para confianca=baixa.
+export const fetchCompare = (
+  idA: string,
+  idB: string,
+  tipo: Extract<TipoComparacao, 'rf' | 'rv'> = 'rf',
+  signal?: AbortSignal,
+) =>
+  apiGet<ComparacaoScore>(
+    `/api/v1/compare?id_a=${encodeURIComponent(idA)}&id_b=${encodeURIComponent(idB)}&tipo=${tipo}`,
     signal,
   );
 

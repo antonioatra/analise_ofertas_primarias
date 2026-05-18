@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from backend.api.demo_mode import fonte_mock_demo, is_demo_mode
-from backend.core.comparator import comparar_ofertas
+from backend.core.scoring import comparar_ofertas as comparar_ofertas_v2
 from backend.core.relatorio import gerar_relatorio
 from backend.core.mock_data import (
     gerar_cenario_macro,
@@ -41,7 +41,7 @@ from backend.core.mock_data import (
 )
 from backend.core.models import (
     CenarioMacro,
-    ComparacaoOfertas,
+    ComparacaoScore,
     CoordenadorSindicato,
     Distribuidor,
     FiltrosRelatorio,
@@ -765,28 +765,44 @@ def get_xai_rv(oferta_id: str, request: Request):
 # Comparador head-to-head (Diferencial 7)
 # ============================================================
 
-@app.get("/api/v1/compare", response_model=ComparacaoOfertas)
+@app.get("/api/v1/compare", response_model=ComparacaoScore)
 def get_compare(
+    request: Request,
     id_a: str = Query(..., description="ID da oferta A"),
     id_b: str = Query(..., description="ID da oferta B"),
+    tipo: Literal["rf", "rv"] = Query("rf", description="rf=ofertas RF; rv=ofertas primárias RV (IPO/Follow-on/BDR)"),
 ):
-    """Compara duas ofertas primárias por 8 critérios ponderados.
+    """Compara duas ofertas primárias usando o scoring v2 (Camada 1).
 
-    Retorna vencedor por critério (TEA, rating, lastro, prêmio, urgência,
-    score, ticket mínimo, incentivo fiscal), score 0–100 para cada lado,
-    síntese natural e recomendações por perfil (conservador / arrojado).
+    - `tipo=rf` (default): 8 critérios do comparator legado (TEA, rating,
+      lastro, prêmio, urgência, score, ticket mínimo, incentivo fiscal) +
+      recomendações conservador/arrojado.
+    - `tipo=rv`: 6 critérios da variante RV (tamanho, coordenador, amplitude
+      da faixa, lock-up, excess return setor, desconto+diluição em FO).
+      Sem agregador R160 plugado ainda → distribuições vazias → confianças
+      degradam para "baixa" (decisão D12 de degradação consciente).
 
-    Diferencial 7: explicabilidade do "porque A é melhor que B" em vez de
-    apenas listar as duas lado a lado.
+    Diferencial 7: explicabilidade do "porque A é melhor que B" via
+    payload `CriterioScore` auditável (valor, expressão, fonte, confiança).
     """
     if id_a == id_b:
         raise HTTPException(status_code=400, detail="IDs A e B precisam ser diferentes.")
+
+    if tipo == "rv":
+        demo = is_demo_mode(request)
+        a_rv = _achar_oferta_rv(id_a, demo=demo)
+        b_rv = _achar_oferta_rv(id_b, demo=demo)
+        # D16: agregador R160 ainda não plugado (planejado v1). Distribuições
+        # vazias → degradação consciente (confianca=baixa em todos os critérios
+        # derivados). Quando o agregador chegar, passar aqui as séries reais.
+        return comparar_ofertas_v2(a_rv, b_rv, tipo="rv", distribuicoes={})
+
     a = _achar_oferta(id_a)
     b = _achar_oferta(id_b)
-
     cenario = gerar_cenario_macro()
-    return comparar_ofertas(
+    return comparar_ofertas_v2(
         a, b,
+        tipo="rf",
         cdi_anual=cenario.termometro.selic_atual * 0.998,  # CDI ≈ SELIC - 0.02pp
         ipca_anual=cenario.termometro.ipca_12m,
     )
