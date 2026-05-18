@@ -15,8 +15,10 @@ import {
 import { ScoreGauge } from '@/src/components/Ui';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
+import { VerFonte } from '@/src/components/VerFonte';
 import { fetchOferta, fetchScreener, fetchXAI, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
+import { FONTES } from '@/src/lib/fontes';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, LineChart, Line } from 'recharts';
 import RaioXRV from './_RaioXRV';
 
@@ -27,6 +29,48 @@ function menorConfianca(drivers: XAIDriver[]) {
   const niveis = drivers.map((d) => d.confianca).filter((c): c is 'baixa' | 'media' | 'alta' => !!c);
   if (niveis.length === 0) return null;
   return niveis.reduce((min, c) => (ordem[c] < ordem[min] ? c : min), niveis[0]);
+}
+
+// D18 — mapeia o nome do driver (vindo do backend `xai_explainer.explain_oferta_rf`)
+// para a fonte primária que o sustenta. Casos "sem URL pública" (heurística capada,
+// residual de fechamento) caem na sentinela com nota explicativa.
+function fonteDoDriver(fator: string) {
+  const f = fator.toLowerCase();
+  if (f.includes('curva') || f.includes('di vértice') || f.includes('di base')) {
+    return { ...FONTES.BCB_CURVA_DI, descricao: 'Vértice equivalente da curva DI futura (CDI diário SGS 12).' };
+  }
+  if (f.includes('prêmio prazo') || f.includes('premio prazo')) {
+    return {
+      nome: 'Heurística de prêmio de prazo',
+      url: 'heuristica_calibrada',
+      descricao: 'Tabela curada/capada por prazo (D11). Sem URL pública.',
+      nota: 'Heurística determinística com clamp; confiança média por construção.',
+    };
+  }
+  if (f.includes('prêmio crédito') || f.includes('premio credito') || f.includes('spread institucional')) {
+    return {
+      ...FONTES.ANBIMA_SECUNDARIO,
+      descricao: 'Tabela por rating calibrada contra ANBIMA secundário. Sentinela quando rating é "n/d".',
+    };
+  }
+  if (f.includes('sentiment')) {
+    return {
+      ...FONTES.CVM_IPE,
+      descricao: 'Score qualitativo Groq aplicado em janela 30d (RSS + CVM IPE). Único output numérico permitido ao LLM.',
+    };
+  }
+  if (f.includes('residual')) {
+    return {
+      nome: 'Residual de fechamento',
+      url: 'residual_emissor',
+      descricao: 'Diferença entre TEA observada no prospecto e a soma dos drivers ancorados. Por construção, confiança baixa.',
+    };
+  }
+  if (f.includes('prêmio risco macro') || f.includes('premio risco macro') || f.includes('liquidez')) {
+    return { ...FONTES.BCB_SGS_SELIC, descricao: `Driver derivado do contexto macro (${fator}).` };
+  }
+  // Fallback: prospecto (TEA observada).
+  return FONTES.PROSPECTO;
 }
 
 // D15 — Next 16 exige que useSearchParams esteja sob Suspense pra permitir
@@ -215,6 +259,8 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
             TAXA FINAL ESTIMADA
             {/* D14 — confiança da decomposição = mínima entre os drivers (residual costuma ser 'baixa') */}
             <SeloConfianca nivel={menorConfianca(xaiDrivers)} />
+            {/* D18 — fonte da TEA observada: dossiê regulatório da oferta */}
+            <VerFonte {...FONTES.CVM_R160} descricao={`Cadastro da oferta ${oferta.id} no Sistema de Ofertas (R160). TEA do prospecto preliminar.`} />
           </div>
           <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>{oferta.taxa}{oferta.unidade}</div>
         </div>
@@ -311,10 +357,11 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
               <div style={{ fontSize: '11px', fontWeight: 600, letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: '10px' }}>
                 DRIVERS — CONFIANÇA POR FATOR
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '6px 16px', alignItems: 'center', fontSize: '13px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '6px 14px', alignItems: 'center', fontSize: '13px' }}>
                 {xaiDrivers.map((d) => {
                   const sinal = d.tipo === 'subtracao' ? '−' : d.tipo === 'adicao' ? '+' : '';
                   const cor = d.tipo === 'base' ? 'var(--primary-light)' : d.tipo === 'subtracao' ? '#ffb4ab' : '#4edea3';
+                  const fonte = fonteDoDriver(d.fator);
                   return (
                     <React.Fragment key={d.fator}>
                       <span style={{ color: 'var(--text-muted)' }}>{d.fator}</span>
@@ -322,6 +369,8 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
                         {sinal}{d.impacto.toFixed(2)}pp
                       </span>
                       <SeloConfianca nivel={d.confianca} />
+                      {/* D18 — fonte por driver: BCB, ANBIMA, heurística, residual etc. */}
+                      <VerFonte {...fonte} confianca={d.confianca ?? null} />
                     </React.Fragment>
                   );
                 })}

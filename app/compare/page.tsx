@@ -7,6 +7,8 @@ import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight, Shie
 import { fetchCompare, fetchOferta, fetchOfertaRV, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
+import { VerFonte } from '@/src/components/VerFonte';
+import { fonteDaUrl } from '@/src/lib/fontes';
 import type { ComparacaoScore, Oferta, OfertaRV } from '@/src/data/mockData';
 
 type TipoCompare = 'rf' | 'rv';
@@ -255,6 +257,17 @@ function ComparePageContent() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{crit.criterio}</span>
                       <SeloConfianca nivel={crit.confianca} compact />
+                      {/* D18 — fonte por critério vem direto do payload CriterioScore (D13) */}
+                      <VerFonte
+                        {...fonteDaUrl(crit.fonte_url, {
+                          data_coleta: crit.data_coleta,
+                          amostra: crit.amostra,
+                          confianca: crit.confianca,
+                          nota: crit.flag_curado
+                            ? 'Valor neutro por falta de dado na janela viva (degradação consciente, D12).'
+                            : undefined,
+                        })}
+                      />
                       {crit.flag_curado && (
                         <span title="Valor neutro por falta de dado na janela viva (degradação consciente)" style={{
                           display: 'inline-flex', alignItems: 'center', gap: '4px',

@@ -292,7 +292,11 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 
 - ✅ Disclaimer regulatório fixo em todo rodapé (CVM Res. 19/20). Texto no parecer do assessor sênior, seção 2.3. (D17)
 - ✅ Modal de disclaimer no primeiro acesso (cookie de aceite). (D17)
-- 🔴 Botão "ver fonte" em **cada número exibido** — popover com URL primária + data de coleta + data de referência.
+- ✅ Botão "ver fonte" em **cada número exibido** — popover com URL primária + data de coleta + amostra + confiança. (D18)
+  - `src/components/VerFonte.tsx` (popover reutilizável: ícone (i) + click-outside + Esc + selo `confianca`).
+  - `src/lib/fontes.ts` — catálogo central (BCB SGS, CVM R160, CVM IPE, ANBIMA secundário, BRAPI, IBGE/COPOM, Prospecto) + helper `fonteDaUrl(url, extra)` que reidrata o `CriterioScore.fonte_url` vindo do backend.
+  - Plugado em: Dashboard KPIs (SELIC/IPCA/USD/Ibov via `Metric.fonte`), Raio-X RF (taxa final + cada driver XAI mapeado pra sua fonte), Raio-X RV (atratividade + drivers), Compare (cada `CriterioScore` na tabela), Relatório (indicadores macro do §1 via `Indicador.fonte`).
+  - Botão escondido na impressão (`.no-print`); popover não polui o PDF gerado pelo `/relatorio`.
 - 🔴 Loading skeletons em todas as tabelas pesadas.
 - 🔴 Empty states com CTA claro ("nenhuma oferta corresponde aos filtros — limpar filtros").
 - 🔴 **Estados de erro de fonte** (política sem-mock) — banner amarelo "Fonte X indisponível desde HH:MM, dado pode estar desatualizado" em cada bloco.
@@ -335,7 +339,7 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | D15 | Raio-X variante `?tipo=rv` (header + waterfall com critérios primários) |
 | D16 | Compare UI multi-tipo (`?tipo=rf|rv`) |
 | D17 ✅ | Disclaimer regulatório fixo + modal de aceite. `src/lib/disclaimer.ts` (cookie 1 ano + localStorage + eventos); `DisclaimerFooter` (rodapé fino em todas as páginas, `.no-print` — o `/relatorio` mantém seu próprio `.print-disclaimer` dedicado); `DisclaimerModal` (auto-abre no primeiro acesso, reabrível pelo botão "Ver completo" do footer). Texto integral do parecer §2.3 (CVM Res. 19/20). Wired em `app/layout.tsx`. |
-| D18 | "Ver fonte" em cada número (popover) |
+| D18 ✅ | "Ver fonte" em cada número (popover): `VerFonte` reutilizável + catálogo `src/lib/fontes.ts` espelhando o backend (`_FONTE_RF_POR_CRITERIO`) + `fonteDaUrl` reidratando `CriterioScore.fonte_url`. Plugado no Dashboard, Raio-X RF/RV, Compare e Relatório. Botão `.no-print` (não aparece no PDF). |
 | D19 | Loading skeletons + empty states + estados de erro de fonte |
 | D20-D21 | Polish, README/deck atualizado (Recorte + Limitações), nota de resposta no parecer |
 | **D22 (28/05)** | Entrega final |

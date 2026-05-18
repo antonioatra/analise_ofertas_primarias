@@ -5,6 +5,8 @@ import { FileText, Printer, RefreshCw } from 'lucide-react';
 import type { RelatorioAnalitico } from '@/src/data/mockData';
 import { fetchRelatorio, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { VerFonte, type FonteRef } from '@/src/components/VerFonte';
+import { FONTES } from '@/src/lib/fontes';
 
 const TIPOS_RF = [
   'Debênture', 'Debênture Incentivada', 'CRI', 'CRA',
@@ -218,10 +220,10 @@ export default function RelatorioPage() {
           <section data-print-card className="print-card" style={cardStyle}>
             <h2>§1. Panorama Macro</h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginTop: '12px' }}>
-              <Indicador label="SELIC" value={`${relatorio.termometro.selic_atual}%`} sub={`Proj 12m: ${relatorio.termometro.selic_projecao_12m}%`} />
-              <Indicador label="IPCA 12m" value={`${relatorio.termometro.ipca_12m}%`} sub={`Proj: ${relatorio.termometro.ipca_projecao}%`} />
-              <Indicador label="USD/BRL" value={fmtBRL(relatorio.termometro.dolar)} />
-              <Indicador label="Ibovespa" value={String(relatorio.termometro.ibovespa)} sub={`${relatorio.termometro.ibovespa_delta >= 0 ? '+' : ''}${relatorio.termometro.ibovespa_delta.toFixed(2)}%`} />
+              <Indicador label="SELIC" value={`${relatorio.termometro.selic_atual}%`} sub={`Proj 12m: ${relatorio.termometro.selic_projecao_12m}%`} fonte={FONTES.BCB_SGS_SELIC} />
+              <Indicador label="IPCA 12m" value={`${relatorio.termometro.ipca_12m}%`} sub={`Proj: ${relatorio.termometro.ipca_projecao}%`} fonte={FONTES.BCB_IPCA_12M} />
+              <Indicador label="USD/BRL" value={fmtBRL(relatorio.termometro.dolar)} fonte={FONTES.BCB_USD} />
+              <Indicador label="Ibovespa" value={String(relatorio.termometro.ibovespa)} sub={`${relatorio.termometro.ibovespa_delta >= 0 ? '+' : ''}${relatorio.termometro.ibovespa_delta.toFixed(2)}%`} fonte={FONTES.BRAPI_QUOTE} />
             </div>
             <p style={{ marginTop: '12px', fontStyle: 'italic', color: 'var(--text-secondary)' }}>
               {relatorio.termometro.resumo_ia}
@@ -496,11 +498,14 @@ const btnGhost: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-function Indicador({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Indicador({ label, value, sub, fonte }: { label: string; value: string; sub?: string; fonte?: FonteRef }) {
   return (
     <div style={{ background: 'var(--background)', padding: '12px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-      <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>
-        {label.toUpperCase()}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>
+          {label.toUpperCase()}
+        </span>
+        {fonte && <VerFonte {...fonte} />}
       </div>
       <div style={{ fontSize: '20px', fontFamily: "'Space Grotesk'", color: 'var(--text-primary)' }}>
         {value}

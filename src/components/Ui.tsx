@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ComposedChart, Line, Bar, BarChart, CartesianGrid, ReferenceLine } from 'recharts';
+import { VerFonte, type FonteRef } from '@/src/components/VerFonte';
 
 // --- Card Components ---
 
@@ -120,7 +121,7 @@ export const TrendCard = ({ icone, categoria, variacao_48h, resumo, sparkline }:
   );
 };
 
-export const Metric = ({ label, value, delta }: any) => (
+export const Metric = ({ label, value, delta, fonte }: { label: string; value: string; delta: string; fonte?: FonteRef }) => (
   <div style={{
     background: 'linear-gradient(135deg, #102034 0%, #1b2b3f 100%)',
     border: '1px solid rgba(255,255,255,0.06)',
@@ -128,13 +129,20 @@ export const Metric = ({ label, value, delta }: any) => (
     padding: '16px 20px'
   }}>
     <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 6,
       fontFamily: "'Space Grotesk', sans-serif",
       fontSize: '12px',
       fontWeight: 600,
       letterSpacing: '0.05em',
       textTransform: 'uppercase',
       color: '#909097'
-    }}>{label}</div>
+    }}>
+      <span>{label}</span>
+      {fonte && <VerFonte {...fonte} />}
+    </div>
     <div style={{
       fontFamily: "'Space Grotesk', sans-serif",
       fontSize: '28px',

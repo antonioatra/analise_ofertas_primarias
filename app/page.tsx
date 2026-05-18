@@ -6,6 +6,7 @@ import { InsightCard, AnomaliaCard, TrendCard, Metric, CurvaDIChart } from '@/sr
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { fetchInsights, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
+import { FONTES } from '@/src/lib/fontes';
 import { Activity, TrendingUp, AlertTriangle } from 'lucide-react';
 
 type FonteMacro = 'bcb_real' | 'mock' | 'mock_demo';
@@ -90,12 +91,32 @@ export default function DashboardPage() {
         <>
           <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '24px 0' }} />
 
-          {/* KPIs */}
+          {/* KPIs — D18: cada número expõe a fonte primária via popover */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-            <Metric label="SELIC" value={`${macro.termometro.selic_atual}%`} delta={`Projeção 12m: ${macro.termometro.selic_projecao_12m}%`} />
-            <Metric label="IPCA 12m" value={`${macro.termometro.ipca_12m}%`} delta={`Projeção: ${macro.termometro.ipca_projecao}%`} />
-            <Metric label="Dólar" value={`R$ ${macro.termometro.dolar.toFixed(2).replace('.', ',')}`} delta="-0.32%" />
-            <Metric label="Ibovespa" value={macro.termometro.ibovespa} delta={`+${macro.termometro.ibovespa_delta}%`} />
+            <Metric
+              label="SELIC"
+              value={`${macro.termometro.selic_atual}%`}
+              delta={`Projeção 12m: ${macro.termometro.selic_projecao_12m}%`}
+              fonte={{ ...FONTES.BCB_SGS_SELIC, data_coleta: new Date().toISOString().slice(0, 10) }}
+            />
+            <Metric
+              label="IPCA 12m"
+              value={`${macro.termometro.ipca_12m}%`}
+              delta={`Projeção: ${macro.termometro.ipca_projecao}%`}
+              fonte={{ ...FONTES.BCB_IPCA_12M, data_coleta: new Date().toISOString().slice(0, 10) }}
+            />
+            <Metric
+              label="Dólar"
+              value={`R$ ${macro.termometro.dolar.toFixed(2).replace('.', ',')}`}
+              delta="-0.32%"
+              fonte={{ ...FONTES.BCB_USD, data_coleta: new Date().toISOString().slice(0, 10) }}
+            />
+            <Metric
+              label="Ibovespa"
+              value={macro.termometro.ibovespa}
+              delta={`+${macro.termometro.ibovespa_delta}%`}
+              fonte={{ ...FONTES.BRAPI_QUOTE, data_coleta: new Date().toISOString().slice(0, 10) }}
+            />
           </div>
 
           {/* Termômetro IA */}

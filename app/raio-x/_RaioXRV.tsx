@@ -17,8 +17,10 @@ import { ArrowLeft, FileSearch, Info, TrendingUp, Users, Building2 } from 'lucid
 import { gerar_ofertas_rv, OfertaRV, XAIDriver, CoordenadorSindicato } from '@/src/data/mockData';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
+import { VerFonte } from '@/src/components/VerFonte';
 import { fetchOfertaRV, fetchXairv, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
+import { FONTES } from '@/src/lib/fontes';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid } from 'recharts';
 
 // Menor confiança entre drivers ⇒ confiança agregada (mesmo critério do RF).
@@ -27,6 +29,30 @@ function menorConfianca(drivers: XAIDriver[]) {
   const niveis = drivers.map((d) => d.confianca).filter((c): c is 'baixa' | 'media' | 'alta' => !!c);
   if (niveis.length === 0) return null;
   return niveis.reduce((min, c) => (ordem[c] < ordem[min] ? c : min), niveis[0]);
+}
+
+// D18 — driver RV → fonte primária. Mantém a mesma convenção do RF.
+function fonteDoDriverRV(fator: string) {
+  const f = fator.toLowerCase();
+  if (f.includes('múltiplo') || f.includes('multiplo') || f.includes('setor')) {
+    return { ...FONTES.BRAPI_QUOTE, descricao: `Driver setorial derivado de cotações listadas (${fator}).` };
+  }
+  if (f.includes('faixa') || f.includes('preço') || f.includes('preco') || f.includes('âncora') || f.includes('ancora')) {
+    return { ...FONTES.CVM_R160, descricao: `Faixa de preço / âncora qualitativa do prospecto (${fator}).` };
+  }
+  if (f.includes('coordenador')) {
+    return { ...FONTES.CVM_R160, descricao: 'Qualidade do coordenador líder via volume YTD agregado por CNPJ no R160.' };
+  }
+  if (f.includes('sentiment')) {
+    return { ...FONTES.CVM_IPE, descricao: 'Score qualitativo Groq aplicado em janela 30d (RSS + CVM IPE).' };
+  }
+  if (f.includes('tamanho') || f.includes('volume')) {
+    return { ...FONTES.CVM_R160, descricao: 'Tamanho normalizado por percentil contra a distribuição do tipo de oferta.' };
+  }
+  if (f.includes('lockup') || f.includes('lock-up')) {
+    return { ...FONTES.PROSPECTO, descricao: 'Lock-up de controladores definido no contrato de distribuição.' };
+  }
+  return FONTES.PROSPECTO;
 }
 
 function fmtBRL(n: number | null): string {
@@ -226,6 +252,8 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
             ATRATIVIDADE ESTIMADA
             <SeloConfianca nivel={menorConfianca(xaiDrivers)} />
+            {/* D18 — faixa/atratividade ancorada no prospecto (R160 + dossiê) */}
+            <VerFonte {...FONTES.CVM_R160} descricao={`Oferta RV ${oferta.id} no Sistema de Ofertas (R160). Faixa e atributos do prospecto preliminar.`} />
           </div>
           <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>
             {hasXai ? `${atratividade.toFixed(0)} pts` : '—'}
@@ -347,10 +375,11 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
               <div style={{ fontSize: '11px', fontWeight: 600, letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: '10px' }}>
                 DRIVERS — CONFIANÇA POR FATOR
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '6px 16px', alignItems: 'center', fontSize: '13px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '6px 14px', alignItems: 'center', fontSize: '13px' }}>
                 {xaiDrivers.map((d) => {
                   const sinal = d.tipo === 'subtracao' ? '−' : d.tipo === 'adicao' ? '+' : '';
                   const cor = d.tipo === 'base' ? 'var(--primary-light)' : d.tipo === 'subtracao' ? '#ffb4ab' : '#4edea3';
+                  const fonte = fonteDoDriverRV(d.fator);
                   return (
                     <React.Fragment key={d.fator}>
                       <span style={{ color: 'var(--text-muted)' }}>{d.fator}</span>
@@ -358,6 +387,8 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
                         {sinal}{d.impacto.toFixed(1)} pts
                       </span>
                       <SeloConfianca nivel={d.confianca} />
+                      {/* D18 — fonte por driver RV (R160, BRAPI, prospecto, etc.) */}
+                      <VerFonte {...fonte} confianca={d.confianca ?? null} />
                     </React.Fragment>
                   );
                 })}
