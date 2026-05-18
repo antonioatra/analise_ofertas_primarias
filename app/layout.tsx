@@ -3,6 +3,8 @@ import "./globals.css";
 import React from 'react';
 import { Sidebar } from '@/src/components/Sidebar';
 import { SeloDemo } from '@/src/components/SeloDemo';
+import { DisclaimerFooter } from '@/src/components/DisclaimerFooter';
+import { DisclaimerModal } from '@/src/components/DisclaimerModal';
 
 export const metadata: Metadata = {
   title: "Radar de Decisões de Mercado",
@@ -26,8 +28,10 @@ export default function RootLayout({
             <div style={{ padding: '40px', flex: 1 }}>
               {children}
             </div>
+            <DisclaimerFooter />
           </main>
         </div>
+        <DisclaimerModal />
       </body>
     </html>
   );

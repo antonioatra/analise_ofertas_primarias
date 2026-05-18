@@ -290,8 +290,8 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 
 ## 8. Compliance / Polish (P2)
 
-- 🔴 Disclaimer regulatório fixo em todo rodapé (CVM Res. 19/20). Texto no parecer do assessor sênior, seção 2.3.
-- 🔴 Modal de disclaimer no primeiro acesso (cookie de aceite).
+- ✅ Disclaimer regulatório fixo em todo rodapé (CVM Res. 19/20). Texto no parecer do assessor sênior, seção 2.3. (D17)
+- ✅ Modal de disclaimer no primeiro acesso (cookie de aceite). (D17)
 - 🔴 Botão "ver fonte" em **cada número exibido** — popover com URL primária + data de coleta + data de referência.
 - 🔴 Loading skeletons em todas as tabelas pesadas.
 - 🔴 Empty states com CTA claro ("nenhuma oferta corresponde aos filtros — limpar filtros").
@@ -334,7 +334,7 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 | D14.5 (½d) | `core/opportunity.py` — composição fina `score ≥ mediana_tipo OR residual_anomalo_explicável`. Integra na seção "Anomalias detectadas" do `/relatorio`. |
 | D15 | Raio-X variante `?tipo=rv` (header + waterfall com critérios primários) |
 | D16 | Compare UI multi-tipo (`?tipo=rf|rv`) |
-| D17 | Disclaimer regulatório fixo + modal de aceite |
+| D17 ✅ | Disclaimer regulatório fixo + modal de aceite. `src/lib/disclaimer.ts` (cookie 1 ano + localStorage + eventos); `DisclaimerFooter` (rodapé fino em todas as páginas, `.no-print` — o `/relatorio` mantém seu próprio `.print-disclaimer` dedicado); `DisclaimerModal` (auto-abre no primeiro acesso, reabrível pelo botão "Ver completo" do footer). Texto integral do parecer §2.3 (CVM Res. 19/20). Wired em `app/layout.tsx`. |
 | D18 | "Ver fonte" em cada número (popover) |
 | D19 | Loading skeletons + empty states + estados de erro de fonte |
 | D20-D21 | Polish, README/deck atualizado (Recorte + Limitações), nota de resposta no parecer |
