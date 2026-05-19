@@ -4,14 +4,14 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight, ShieldAlert } from 'lucide-react';
-import { fetchCompare, fetchOferta, fetchOfertaRV, isAbortError } from '@/src/lib/api';
+import { fetchCompare, fetchEmissaoFII, fetchOferta, fetchOfertaRV, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
 import { VerFonte } from '@/src/components/VerFonte';
 import { fonteDaUrl } from '@/src/lib/fontes';
-import type { ComparacaoScore, Oferta, OfertaRV } from '@/src/data/mockData';
+import type { ComparacaoScore, EmissaoFII, Oferta, OfertaRV } from '@/src/data/mockData';
 
-type TipoCompare = 'rf' | 'rv';
+type TipoCompare = 'rf' | 'rv' | 'fii_emissao';
 
 const COR = {
   vencedor: 'rgba(78, 222, 163, 0.18)',
@@ -46,7 +46,7 @@ interface CardData {
   subtitulo: string;
 }
 
-function toCard(o: Oferta | OfertaRV, tipo: TipoCompare): CardData {
+function toCard(o: Oferta | OfertaRV | EmissaoFII, tipo: TipoCompare): CardData {
   if (tipo === 'rv') {
     const rv = o as OfertaRV;
     const faixa =
@@ -57,6 +57,18 @@ function toCard(o: Oferta | OfertaRV, tipo: TipoCompare): CardData {
       id: rv.id,
       titulo: rv.emissor,
       subtitulo: `${rv.tipo_oferta}${rv.setor ? ` · ${rv.setor}` : ''} · ${faixa}`,
+    };
+  }
+  if (tipo === 'fii_emissao') {
+    const fii = o as EmissaoFII;
+    const vol = fii.volume_total != null
+      ? `R$ ${(fii.volume_total / 1_000_000).toFixed(1)} mi`
+      : '—';
+    const preco = fii.preco_emissao != null ? `R$ ${fii.preco_emissao.toFixed(2)}/cota` : '—';
+    return {
+      id: fii.id,
+      titulo: fii.nome_fundo,
+      subtitulo: `${fii.numero_emissao}ª emissão · ${fii.gestora} · ${vol} · ${preco}`,
     };
   }
   const rf = o as Oferta;
@@ -72,7 +84,7 @@ function ComparePageContent() {
   const idA = params.get('a');
   const idB = params.get('b');
   const tipoParam = (params.get('tipo') || 'rf').toLowerCase();
-  const tipo: TipoCompare = tipoParam === 'rv' ? 'rv' : 'rf';
+  const tipo: TipoCompare = tipoParam === 'rv' ? 'rv' : tipoParam === 'fii_emissao' ? 'fii_emissao' : 'rf';
 
   // Validação derivada — não vai pra state pra não cascatear renders no effect.
   const erroValidacao: string | null =
@@ -101,6 +113,15 @@ function ComparePageContent() {
           setComp(c);
           setA(toCard(oa, 'rv'));
           setB(toCard(ob, 'rv'));
+        } else if (tipo === 'fii_emissao') {
+          const [c, oa, ob] = await Promise.all([
+            fetchCompare(idA, idB, 'fii_emissao', ctrl.signal),
+            fetchEmissaoFII(idA, ctrl.signal),
+            fetchEmissaoFII(idB, ctrl.signal),
+          ]);
+          setComp(c);
+          setA(toCard(oa, 'fii_emissao'));
+          setB(toCard(ob, 'fii_emissao'));
         } else {
           const [c, oa, ob] = await Promise.all([
             fetchCompare(idA, idB, 'rf', ctrl.signal),
@@ -150,8 +171,11 @@ function ComparePageContent() {
   const aVence = vencedor === 'A';
   const bVence = vencedor === 'B';
   const empate = vencedor === 'empate';
-  const voltarHref = tipo === 'rv' ? '/renda-variavel' : '/screener';
-  const raioXHref = (id: string) => (tipo === 'rv' ? `/raio-x?id=${id}&tipo=rv` : `/raio-x?id=${id}`);
+  const voltarHref =
+    tipo === 'rv' ? '/renda-variavel' : tipo === 'fii_emissao' ? '/fiis/emissoes' : '/screener';
+  // Raio-X de FII ainda não existe (v1) — só mostra link para RF/RV.
+  const raioXHref = (id: string) =>
+    tipo === 'rv' ? `/raio-x?id=${id}&tipo=rv` : tipo === 'fii_emissao' ? null : `/raio-x?id=${id}`;
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -164,19 +188,27 @@ function ComparePageContent() {
           <GitCompare style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
           Comparador Head-to-Head
         </h1>
-        <span style={{
-          fontFamily: "'Space Grotesk'",
-          fontSize: '11px',
-          fontWeight: 700,
-          letterSpacing: '0.08em',
-          padding: '4px 10px',
-          borderRadius: '6px',
-          background: tipo === 'rv' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(96, 165, 250, 0.15)',
-          color: tipo === 'rv' ? '#a78bfa' : '#60a5fa',
-          border: `1px solid ${tipo === 'rv' ? 'rgba(167, 139, 250, 0.35)' : 'rgba(96, 165, 250, 0.35)'}`,
-        }}>
-          {tipo === 'rv' ? 'RV — IPO/FOLLOW-ON' : 'RF — OFERTAS PRIMÁRIAS'}
-        </span>
+        {(() => {
+          const badge =
+            tipo === 'rv'
+              ? { label: 'RV — IPO/FOLLOW-ON', color: '#a78bfa', alpha: 'rgba(167, 139, 250,' }
+              : tipo === 'fii_emissao'
+                ? { label: 'FII — EMISSÃO PRIMÁRIA', color: '#fbbf77', alpha: 'rgba(251, 191, 119,' }
+                : { label: 'RF — OFERTAS PRIMÁRIAS', color: '#60a5fa', alpha: 'rgba(96, 165, 250,' };
+          return (
+            <span style={{
+              fontFamily: "'Space Grotesk'",
+              fontSize: '11px',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              padding: '4px 10px',
+              borderRadius: '6px',
+              background: `${badge.alpha} 0.15)`,
+              color: badge.color,
+              border: `1px solid ${badge.alpha} 0.35)`,
+            }}>{badge.label}</span>
+          );
+        })()}
       </div>
       <p style={{ marginBottom: '32px' }}>
         Decomposição por critério ponderado ({comp.criterios.length} critérios). {empate ? 'Resultado: empate técnico.' : `Vencedor: oferta ${vencedor}.`}
@@ -347,12 +379,16 @@ function ComparePageContent() {
       )}
 
       <div style={{ display: 'flex', gap: '12px' }}>
-        <Link href={raioXHref(a.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
-          Raio-X de A <ChevronRight size={14} />
-        </Link>
-        <Link href={raioXHref(b.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
-          Raio-X de B <ChevronRight size={14} />
-        </Link>
+        {raioXHref(a.id) && (
+          <Link href={raioXHref(a.id) as string} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
+            Raio-X de A <ChevronRight size={14} />
+          </Link>
+        )}
+        {raioXHref(b.id) && (
+          <Link href={raioXHref(b.id) as string} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-primary)', textDecoration: 'none', fontSize: '14px' }}>
+            Raio-X de B <ChevronRight size={14} />
+          </Link>
+        )}
       </div>
     </div>
   );

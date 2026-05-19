@@ -156,6 +156,9 @@ class OfertaCVM(BaseModel):
     titulo_sustentavel: bool = False
     publico_alvo: str | None = None
     em_distribuicao: bool = False       # derivado: encerramento futuro ou nulo
+    # Campos preenchidos só em emissões de cotas de FII (Anexo C da R160).
+    gestor: str | None = None
+    administrador: str | None = None
 
 
 # ============================================================

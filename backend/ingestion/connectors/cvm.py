@@ -48,6 +48,13 @@ ESCOPO_VALOR_MOBILIARIO = {
     "Letras Financeiras",
 }
 
+# Cotas de FII (R160 Anexo C cobre emissões primárias e subsequentes de fundos
+# fechados imobiliários). FIAGRO-FII entra junto: mesma estrutura jurídica.
+ESCOPO_VALOR_MOBILIARIO_FII = {
+    "Cotas de FII",
+    "Cotas de FIAGRO - FII",
+}
+
 # Valores mobiliários de Renda Variável (TAPI: "renda fixa e renda variável")
 ESCOPO_VALOR_MOBILIARIO_RV = {
     "Ações",
@@ -210,6 +217,8 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
         titulo_sustentavel=_to_bool(row.get("Titulo_classificado_como_sustentavel")),
         publico_alvo=str(row.get("Publico_alvo") or "") or None,
         em_distribuicao=em_distrib,
+        gestor=str(row.get("Gestor") or "").strip() or None,
+        administrador=str(row.get("Administrador") or "").strip() or None,
     )
 
 
@@ -276,6 +285,60 @@ def fetch_ofertas_cvm(
         return []
     except (KeyError, ValueError) as exc:
         logger.warning("CVM: parse falhou (%s); CSV pode ter mudado de schema", exc)
+        return []
+
+
+# ============================================================
+# Emissões primárias de FII (Cotas de FII / Cotas de FIAGRO-FII)
+# ============================================================
+
+def fetch_emissoes_fii_cvm(
+    *,
+    apenas_em_distribuicao: bool = True,
+    apenas_primaria: bool = True,
+    forcar_download: bool = False,
+    limit: int = 100,
+) -> list[OfertaCVM]:
+    """Busca emissões primárias de cotas de FII (Anexo C da R160).
+
+    Mesmo dataset que `fetch_ofertas_cvm`, slice diferente (escopo FII em vez de
+    crédito privado). Os campos `gestor` e `administrador` vêm preenchidos pelo
+    R160 — o R160 de cotas de fundo expõe explicitamente esses campos, ao
+    contrário do R160 de RF onde ficam nulos.
+    """
+    try:
+        if forcar_download:
+            CACHE_PATH.unlink(missing_ok=True)
+        zip_path = _garantir_zip()
+        df = _ler_csv_resolucao_160(zip_path)
+
+        if apenas_primaria:
+            df = df[df["Tipo_Oferta"].str.upper() == "PRIMARIA"]
+        df = df[df["Valor_Mobiliario"].isin(ESCOPO_VALOR_MOBILIARIO_FII)]
+
+        df = df.sort_values("Data_Registro", ascending=False, na_position="last")
+
+        ofertas: list[OfertaCVM] = []
+        for _, row in df.iterrows():
+            oferta = _row_to_oferta(row)
+            if oferta is None:
+                continue
+            if apenas_em_distribuicao and not oferta.em_distribuicao:
+                continue
+            ofertas.append(oferta)
+            if len(ofertas) >= limit:
+                break
+
+        logger.info(
+            "CVM FII: %d emissões (distrib=%s primaria=%s)",
+            len(ofertas), apenas_em_distribuicao, apenas_primaria,
+        )
+        return ofertas
+    except (httpx.HTTPError, httpx.TimeoutException, CVMConnectorError, zipfile.BadZipFile) as exc:
+        logger.warning("CVM FII: falhou (%s); retornando lista vazia", exc)
+        return []
+    except (KeyError, ValueError) as exc:
+        logger.warning("CVM FII: parse falhou (%s); CSV pode ter mudado de schema", exc)
         return []
 
 

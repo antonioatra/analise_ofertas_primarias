@@ -74,6 +74,7 @@ export function Sidebar() {
         <a href="/" style={getLinkStyle('/')}>📊 Dashboard Macro</a>
         <a href="/screener" style={getLinkStyle('/screener')}>🔍 Screener</a>
         <a href="/renda-variavel" style={getLinkStyle('/renda-variavel')}>📈 Renda Variável</a>
+        <a href="/fiis/emissoes" style={getLinkStyle('/fiis/emissoes')}>🏢 Emissões FII</a>
         <a href="/raio-x" style={getLinkStyle('/raio-x')}>🧪 Raio-X XAI</a>
         <a href="/copiloto" style={getLinkStyle('/copiloto')}>💬 Co-Piloto AI</a>
         <a href="/relatorio" style={getLinkStyle('/relatorio')}>📄 Relatório</a>

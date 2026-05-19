@@ -44,6 +44,7 @@ from backend.core.models import (
     ComparacaoScore,
     CoordenadorSindicato,
     Distribuidor,
+    EmissaoFII,
     FiltrosRelatorio,
     FonteUtilizada,
     Lastro,
@@ -59,7 +60,16 @@ from backend.core.models import (
     XAIDriver,
 )
 from backend.core.cvm_to_oferta import mapear_lote as mapear_ofertas_cvm
-from backend.ingestion.connectors.cvm import fetch_ofertas_cvm, fetch_ofertas_rv_cvm
+from backend.core.cvm_to_emissao_fii import (
+    mapear_lote as mapear_emissoes_fii,
+    perfis_gestora_de,
+)
+from backend.ingestion.connectors.cvm import (
+    fetch_emissoes_fii_cvm,
+    fetch_ofertas_cvm,
+    fetch_ofertas_rv_cvm,
+)
+from backend.ingestion.connectors.cvm_fii import InfoMensalFII, fetch_informe_mensal_fii
 from backend.ingestion.connectors.secundario import fetch_secundario
 from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
@@ -157,6 +167,92 @@ def _achar_oferta(oferta_id: str, *, demo: bool = False) -> Oferta:
         if o.id == oferta_id:
             return o
     raise HTTPException(status_code=404, detail=f"Oferta '{oferta_id}' não encontrada.")
+
+
+# ============================================================
+# Cache de emissões primárias de FII (CVM R160 Anexo C + Informe Mensal).
+#
+# Diferente do screener RF, aqui o `_ofertas_fii_cvm` carrega DOIS datasets:
+# - R160 (já cacheado em `fetch_emissoes_fii_cvm` via `fetch_ofertas_cvm`),
+#   slice de Cotas de FII / Cotas de FIAGRO-FII.
+# - Informe Mensal Estruturado (CVM dados abertos) com VP/taxa_adm/segmento
+#   para FIIs já listados — usado para enriquecer emissões subsequentes.
+#
+# Distribuições do scoring (`volume_fii_24m`, `taxa_adm_fii_ativos`,
+# `gestora_perfis_36m`) são derivadas localmente em vez de viver no scoring:
+# o motor consome o que estiver disponível e marca confiança proporcional ao N.
+# ============================================================
+_EMISSOES_FII_CACHE_CVM: list[EmissaoFII] = []
+_INFO_FII_CACHE: InfoMensalFII | None = None
+
+
+def _info_mensal_fii() -> InfoMensalFII:
+    global _INFO_FII_CACHE
+    if _INFO_FII_CACHE is None:
+        _INFO_FII_CACHE = fetch_informe_mensal_fii()
+    return _INFO_FII_CACHE
+
+
+def _emissoes_fii_cvm() -> list[EmissaoFII]:
+    """Lazy-build do cache de emissões primárias de FII a partir do R160.
+
+    Em caso de falha do R160 retorna `[]`. O informe mensal é best-effort:
+    se cair, emissões saem sem VP/taxa adm (scoring degrada `confianca` em
+    `_criterio_taxa_adm_fii` e `_criterio_premio_vp_fii` por construção).
+    """
+    global _EMISSOES_FII_CACHE_CVM
+    if _EMISSOES_FII_CACHE_CVM:
+        return _EMISSOES_FII_CACHE_CVM
+    try:
+        cvm_list = fetch_emissoes_fii_cvm(apenas_em_distribuicao=True, limit=100)
+        if not cvm_list:
+            return []
+        mapped = mapear_emissoes_fii(cvm_list, info_mensal=_info_mensal_fii())
+        if mapped:
+            _EMISSOES_FII_CACHE_CVM = mapped
+        return mapped
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("CVM emissões FII: falhou (%s)", exc)
+        return []
+
+
+def _emissoes_fii(*, demo: bool = False) -> list[EmissaoFII]:
+    """Lista de emissões primárias de FII para Screener e compare.
+
+    Sem fixture específica em `mock_data.py` ainda — em modo demo, devolve
+    a mesma lista CVM (já é fonte estável). Se preciso, criar
+    `gerar_emissoes_fii_mock()` no futuro.
+    """
+    return _emissoes_fii_cvm()
+
+
+def _achar_emissao_fii(emissao_id: str, *, demo: bool = False) -> EmissaoFII:
+    for e in _emissoes_fii(demo=demo):
+        if e.id == emissao_id:
+            return e
+    raise HTTPException(
+        status_code=404, detail=f"Emissão FII '{emissao_id}' não encontrada."
+    )
+
+
+def _distribuicoes_fii(emissoes: list[EmissaoFII], info: InfoMensalFII) -> dict:
+    """Distribuições derivadas localmente para alimentar o scoring v2.
+
+    - `volume_fii_24m`: volumes do lote atual do R160 (~últimos meses,
+      janela viva — degradação consciente quando N pequeno).
+    - `taxa_adm_fii_ativos`: distribuição da taxa de adm do universo FII
+      ativo via informe mensal.
+    - `gestora_perfis_36m`: perfil agregado por gestora (volume + n_emissões)
+      a partir do mesmo lote. Sem dataset histórico 36m no v0 — `confianca`
+      cai pra `media`/`baixa` automaticamente em `_criterio_gestora_fii`.
+    """
+    vol_dist = sorted([e.volume_total for e in emissoes if e.volume_total])
+    return {
+        "volume_fii_24m": vol_dist,
+        "taxa_adm_fii_ativos": info.taxas_adm_anuais(),
+        "gestora_perfis_36m": perfis_gestora_de(emissoes),
+    }
 
 
 # ============================================================
@@ -832,6 +928,67 @@ def get_xai_rv(oferta_id: str, request: Request):
 
 
 # ============================================================
+# Emissões primárias de FII — listagem + lookup
+# ============================================================
+
+class EmissoesFIIResponse(BaseModel):
+    emissoes: list[EmissaoFII]
+    total: int
+    fonte: Literal["cvm_real", "mock_demo"]
+
+
+@app.get("/api/v1/market/emissoes-fii", response_model=EmissoesFIIResponse)
+def get_emissoes_fii(
+    request: Request,
+    administrador: str | None = Query(default=None, description="Substring de administrador"),
+    apenas_listados: bool = Query(
+        default=False, description="Apenas FIIs já listados (com VP no informe mensal)"
+    ),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    """Lista emissões primárias de cotas de FII (CVM R160 Anexo C).
+
+    Em modo normal consome a CVM Resolução 160 (slice "Cotas de FII" /
+    "Cotas de FIAGRO - FII") cruzada com o Informe Mensal Estruturado de
+    FII para enriquecimento de VP da cota, taxa de administração e segmento
+    de atuação.
+
+    Modo normal: **503** se o R160 cair (não há fallback silencioso).
+    Modo demo: cai para o mesmo dataset CVM (não há fixture específica;
+    `gerar_emissoes_fii_mock` é v1 se necessário) com `fonte=mock_demo`.
+    """
+    demo = is_demo_mode(request)
+    emissoes = _emissoes_fii(demo=demo)
+    if not emissoes and not demo:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "CVM Resolução 160 indisponível — listagem de emissões FII depende dela",
+                "fonte_indisponivel": "cvm",
+                "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+            },
+        )
+
+    resultado = list(emissoes)
+    if administrador:
+        adm_low = administrador.lower()
+        resultado = [
+            e for e in resultado if e.administrador and adm_low in e.administrador.lower()
+        ]
+    if apenas_listados:
+        resultado = [e for e in resultado if e.vp_cota_atual is not None]
+
+    fonte: Literal["cvm_real", "mock_demo"] = "mock_demo" if demo else "cvm_real"
+    return EmissoesFIIResponse(emissoes=resultado[:limit], total=len(resultado), fonte=fonte)
+
+
+@app.get("/api/v1/emissao-fii/{emissao_id}", response_model=EmissaoFII)
+def get_emissao_fii(emissao_id: str, request: Request):
+    """Detalhe de uma emissão primária de FII."""
+    return _achar_emissao_fii(emissao_id, demo=is_demo_mode(request))
+
+
+# ============================================================
 # Comparador head-to-head (Diferencial 7)
 # ============================================================
 
@@ -840,7 +997,10 @@ def get_compare(
     request: Request,
     id_a: str = Query(..., description="ID da oferta A"),
     id_b: str = Query(..., description="ID da oferta B"),
-    tipo: Literal["rf", "rv"] = Query("rf", description="rf=ofertas RF; rv=ofertas primárias RV (IPO/Follow-on/BDR)"),
+    tipo: Literal["rf", "rv", "fii_emissao"] = Query(
+        "rf",
+        description="rf=ofertas RF; rv=ofertas primárias RV; fii_emissao=emissões primárias de cotas de FII",
+    ),
 ):
     """Compara duas ofertas primárias usando o scoring v2 (Camada 1).
 
@@ -851,6 +1011,10 @@ def get_compare(
       da faixa, lock-up, excess return setor, desconto+diluição em FO).
       Sem agregador R160 plugado ainda → distribuições vazias → confianças
       degradam para "baixa" (decisão D12 de degradação consciente).
+    - `tipo=fii_emissao`: 5 critérios da variante FII (tamanho, score gestora,
+      taxa adm, prêmio/desconto sobre VP, custos). Distribuições derivadas
+      localmente a partir do R160 (lote vivo) + Informe Mensal Estruturado
+      (taxa adm do universo ativo).
 
     Diferencial 7: explicabilidade do "porque A é melhor que B" via
     payload `CriterioScore` auditável (valor, expressão, fonte, confiança).
@@ -858,8 +1022,9 @@ def get_compare(
     if id_a == id_b:
         raise HTTPException(status_code=400, detail="IDs A e B precisam ser diferentes.")
 
+    demo = is_demo_mode(request)
+
     if tipo == "rv":
-        demo = is_demo_mode(request)
         a_rv = _achar_oferta_rv(id_a, demo=demo)
         b_rv = _achar_oferta_rv(id_b, demo=demo)
         # D16: agregador R160 ainda não plugado (planejado v1). Distribuições
@@ -867,7 +1032,16 @@ def get_compare(
         # derivados). Quando o agregador chegar, passar aqui as séries reais.
         return comparar_ofertas_v2(a_rv, b_rv, tipo="rv", distribuicoes={})
 
-    demo = is_demo_mode(request)
+    if tipo == "fii_emissao":
+        a_fii = _achar_emissao_fii(id_a, demo=demo)
+        b_fii = _achar_emissao_fii(id_b, demo=demo)
+        emissoes = _emissoes_fii(demo=demo)
+        info = _info_mensal_fii()
+        distribs = _distribuicoes_fii(emissoes, info)
+        return comparar_ofertas_v2(
+            a_fii, b_fii, tipo="fii_emissao", distribuicoes=distribs
+        )
+
     a = _achar_oferta(id_a, demo=demo)
     b = _achar_oferta(id_b, demo=demo)
     cenario = gerar_cenario_macro()

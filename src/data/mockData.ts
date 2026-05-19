@@ -463,6 +463,36 @@ export interface ComparacaoScore {
 }
 
 // ============================================================
+// EMISSÃO PRIMÁRIA DE FII (D20) — espelho de backend.core.models.EmissaoFII
+// ============================================================
+
+export interface EmissaoFII {
+  id: string;
+  nome_fundo: string;
+  ticker: string | null;
+  gestora: string;
+  cnpj_gestora: string | null;
+  administrador: string | null;
+  // Estrutura da emissão
+  volume_total: number | null;
+  preco_emissao: number | null;
+  quantidade_cotas: number | null;
+  // FII listado emitindo nova série
+  vp_cota_atual: number | null;
+  cotacao_atual: number | null;
+  numero_emissao: number;
+  // Taxas/custos (do prospecto)
+  taxa_administracao_pct: number | null;
+  custo_estruturacao: number | null;
+  custo_distribuicao: number | null;
+  // Janela
+  data_inicio: string | null;
+  data_fim: string | null;
+  status: string;
+  fonte: 'cvm_real' | 'curado' | 'mock';
+}
+
+// ============================================================
 // LLM SÍNTESE & XAI
 // ============================================================
 

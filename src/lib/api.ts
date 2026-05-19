@@ -10,6 +10,7 @@
 import type {
   CenarioMacro,
   ComparacaoScore,
+  EmissaoFII,
   Oferta,
   OfertaRV,
   RelatorioAnalitico,
@@ -217,18 +218,44 @@ export const fetchPrimarioSecundario = (id: string, signal?: AbortSignal) =>
 export const postChat = (message: string, context?: string, signal?: AbortSignal) =>
   apiPost<{ response: string }>('/api/v1/chat', { message, context }, signal);
 
-// D16 — multi-tipo: ?tipo=rf|rv. RV ainda sem distribuições reais (R160 plugado
-// na v1) → critérios derivados degradam para confianca=baixa.
+// D16/D20 — multi-tipo: ?tipo=rf|rv|fii_emissao. RV e FII derivam distribuições
+// localmente (lote vivo) — critérios com N pequeno saem com confianca=baixa.
 export const fetchCompare = (
   idA: string,
   idB: string,
-  tipo: Extract<TipoComparacao, 'rf' | 'rv'> = 'rf',
+  tipo: TipoComparacao = 'rf',
   signal?: AbortSignal,
 ) =>
   apiGet<ComparacaoScore>(
     `/api/v1/compare?id_a=${encodeURIComponent(idA)}&id_b=${encodeURIComponent(idB)}&tipo=${tipo}`,
     signal,
   );
+
+// Emissões primárias de FII (CVM R160 Anexo C + Informe Mensal)
+
+export interface EmissoesFIIResponse {
+  emissoes: EmissaoFII[];
+  total: number;
+  fonte: 'cvm_real' | 'mock_demo';
+}
+
+export interface EmissoesFIIFilters {
+  administrador?: string;
+  apenas_listados?: boolean;
+  limit?: number;
+}
+
+export function fetchEmissoesFII(filters: EmissoesFIIFilters = {}, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  if (filters.administrador) params.set('administrador', filters.administrador);
+  if (filters.apenas_listados) params.set('apenas_listados', 'true');
+  if (filters.limit != null) params.set('limit', String(filters.limit));
+  const qs = params.toString();
+  return apiGet<EmissoesFIIResponse>(`/api/v1/market/emissoes-fii${qs ? `?${qs}` : ''}`, signal);
+}
+
+export const fetchEmissaoFII = (id: string, signal?: AbortSignal) =>
+  apiGet<EmissaoFII>(`/api/v1/emissao-fii/${encodeURIComponent(id)}`, signal);
 
 // Renda Variável
 
