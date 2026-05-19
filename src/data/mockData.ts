@@ -206,6 +206,12 @@ export interface Oferta {
 
   // Valor mínimo aplicado
   valor_minimo: number;
+
+  // D19 — Elevação a CVM real. True quando taxa/indexador são heurística por
+  // tipo (CVM R160 não expõe prospecto). UI deve renderizar selo "Taxa estimada"
+  // e o Raio-X deve degradar a confiança final para "baixa".
+  taxa_estimada?: boolean;
+  prospecto_url?: string | null;
 }
 
 // Catálogo restrito — foco BTG/XP + benchmark Itaú/Bradesco/Inter

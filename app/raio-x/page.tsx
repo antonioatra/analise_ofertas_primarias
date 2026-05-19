@@ -31,6 +31,14 @@ function menorConfianca(drivers: XAIDriver[]) {
   return niveis.reduce((min, c) => (ordem[c] < ordem[min] ? c : min), niveis[0]);
 }
 
+// D19 — Elevação a CVM real: quando a taxa de entrada é estimada (oferta veio da
+// CVM R160 sem prospecto lido), a confiança do waterfall é degradada para "baixa"
+// por construção — nenhuma decomposição é mais confiável que seu input.
+function confiancaAgregada(drivers: XAIDriver[], taxaEstimada?: boolean) {
+  if (taxaEstimada) return 'baixa' as const;
+  return menorConfianca(drivers);
+}
+
 // D18 — mapeia o nome do driver (vindo do backend `xai_explainer.explain_oferta_rf`)
 // para a fonte primária que o sustenta. Casos "sem URL pública" (heurística capada,
 // residual de fechamento) caem na sentinela com nota explicativa.
@@ -258,13 +266,40 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
             TAXA FINAL ESTIMADA
             {/* D14 — confiança da decomposição = mínima entre os drivers (residual costuma ser 'baixa') */}
-            <SeloConfianca nivel={menorConfianca(xaiDrivers)} />
+            <SeloConfianca nivel={confiancaAgregada(xaiDrivers, oferta.taxa_estimada)} />
             {/* D18 — fonte da TEA observada: dossiê regulatório da oferta */}
             <VerFonte {...FONTES.CVM_R160} descricao={`Cadastro da oferta ${oferta.id} no Sistema de Ofertas (R160). TEA do prospecto preliminar.`} />
           </div>
           <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>{oferta.taxa}{oferta.unidade}</div>
         </div>
       </div>
+
+      {/* D19 — banner de transparência quando a taxa de entrada é estimada (oferta da CVM R160 sem prospecto lido) */}
+      {oferta.taxa_estimada && (
+        <div style={{
+          background: 'rgba(245, 158, 11, 0.08)',
+          border: '1px solid rgba(245, 158, 11, 0.25)',
+          borderRadius: '10px',
+          padding: '12px 16px',
+          marginBottom: '24px',
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: '10px',
+          fontSize: '13px',
+          color: 'var(--text-secondary)',
+          lineHeight: 1.5,
+        }}>
+          <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--warning)' }} />
+          <div>
+            <strong>Decomposição sobre taxa estimada.</strong> Esta oferta vem da{' '}
+            <strong>CVM Resolução 160</strong> (estrutura real — emissor, tipo, coordenador, datas, volume),
+            mas o prospecto não foi lido. A taxa de chegada do waterfall foi inferida pelo tipo do papel,
+            curva DI ao vivo (BCB) e tabela de prêmio crédito calibrada. A confiança final foi degradada
+            para <strong>baixa</strong> por construção — nenhuma decomposição é mais confiável que seu input.
+            O número definitivo só sai no prospecto.
+          </div>
+        </div>
+      )}
 
       {/* D14 — Coordenador líder + sindicato */}
       {coordenadores && (

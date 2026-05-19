@@ -6,7 +6,7 @@ import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
 import { fetchScreener, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
-import { Filter, AlertCircle, ArrowUpRight, CheckCircle2, GitCompare } from 'lucide-react';
+import { Filter, AlertCircle, ArrowUpRight, CheckCircle2, GitCompare, Info } from 'lucide-react';
 
 export default function ScreenerPage() {
   const router = useRouter();
@@ -60,6 +60,8 @@ export default function ScreenerPage() {
 
   const mediaTaxa = filtradas.length > 0 ? (filtradas.reduce((acc, curr) => acc + curr.taxa, 0) / filtradas.length).toFixed(2) : 0;
   const quentes = filtradas.filter(o => o.veredito === 'Quente').length;
+  // D19 — detectar quando a lista veio do CVM real (id começa com "CVM-").
+  const isCvmReal = ofertas.length > 0 && ofertas[0].id.startsWith('CVM-');
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -78,11 +80,37 @@ export default function ScreenerPage() {
           fontSize: '11px',
           fontWeight: 600,
           letterSpacing: '0.04em'
-        }}>{fonte === 'api' ? '● API' : '○ DEMO MOCK'}</span>
+        }}>{fonte === 'api' ? (isCvmReal ? '● CVM R160 REAL' : '● API') : '○ DEMO MOCK'}</span>
       </div>
       <p style={{ marginBottom: '24px' }}>Agente de ofertas primárias — filtros cruzados, lastro e janela de reserva</p>
 
       {erro && <ErroFonte {...erro} />}
+
+      {/* D19 — banner de transparência quando a lista vem do CVM R160 real */}
+      {isCvmReal && (
+        <div style={{
+          background: 'rgba(245, 158, 11, 0.08)',
+          border: '1px solid rgba(245, 158, 11, 0.25)',
+          padding: '10px 14px',
+          borderRadius: '8px',
+          marginBottom: '20px',
+          fontSize: '12.5px',
+          color: 'var(--text-secondary)',
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: '10px',
+          lineHeight: 1.5,
+        }}>
+          <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--warning)' }} />
+          <div>
+            <strong>Estrutura via CVM Resolução 160</strong> — emissor, tipo, coordenador líder,
+            datas, volume e flags são oficiais e atualizados diariamente. <strong>Taxa e indexador</strong>{' '}
+            são estimados por tipo a partir da curva DI ao vivo (BCB) e tabela de prêmio crédito calibrada;
+            o número definitivo sai no prospecto. Cada linha estimada carrega o ícone{' '}
+            <Info size={11} style={{ verticalAlign: '-1px', color: 'var(--warning)' }} />.
+          </div>
+        </div>
+      )}
 
       {/* KPI Row */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
@@ -215,7 +243,17 @@ export default function ScreenerPage() {
                   </td>
                   <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{o.instituicao} <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span></td>
                   <td>{o.produto}</td>
-                  <td style={{ fontFamily: "'Space Grotesk'" }}>{o.taxa}{o.unidade}</td>
+                  <td style={{ fontFamily: "'Space Grotesk'" }}>
+                    {o.taxa}{o.unidade}
+                    {o.taxa_estimada && (
+                      <span
+                        title="Taxa estimada — CVM R160 não publica taxa. Inferida pelo tipo do papel, curva DI ao vivo (BCB) e tabela de prêmio crédito. O valor definitivo está no prospecto."
+                        style={{ marginLeft: 6, cursor: 'help', verticalAlign: '-2px', display: 'inline-flex' }}
+                      >
+                        <Info size={12} style={{ color: 'var(--warning)' }} />
+                      </span>
+                    )}
+                  </td>
                   <td>{o.prazo_label}</td>
                   <td>
                     <span style={{

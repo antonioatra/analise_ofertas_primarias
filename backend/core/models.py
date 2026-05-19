@@ -324,6 +324,13 @@ class Oferta(BaseModel):
 
     valor_minimo: float = Field(ge=0)
 
+    # D19 — Elevação a CVM real: True quando taxa/indexador foram inferidos
+    # de heurística por tipo (CVM R160 não publica prospecto). UI deve mostrar
+    # selo "Taxa estimada" e o Raio-X deve agregar SeloConfianca "baixa".
+    taxa_estimada: bool = False
+    # Link público para o prospecto na CVM (quando disponível).
+    prospecto_url: str | None = None
+
 
 # ============================================================
 # Relatório Analítico (TAPI: "relatórios analíticos com suporte

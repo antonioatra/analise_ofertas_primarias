@@ -58,6 +58,7 @@ from backend.core.models import (
     TituloTesouro,
     XAIDriver,
 )
+from backend.core.cvm_to_oferta import mapear_lote as mapear_ofertas_cvm
 from backend.ingestion.connectors.cvm import fetch_ofertas_cvm, fetch_ofertas_rv_cvm
 from backend.ingestion.connectors.secundario import fetch_secundario
 from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
@@ -85,29 +86,74 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Cache em memória para o v0 (mock curado determinístico).
+# Cache em memória das ofertas RF, com duas variantes (D19 — Elevação a CVM real):
 #
-# **Mock perpétuo**: as ofertas RF (`_ofertas()`) hoje vêm de
-# `gerar_ofertas_mercado()` e seguirão assim até o pipeline de extração
-# de prospecto chegar (v1, fora do escopo TAPI). A CVM Resolução 160
-# fornece a estrutura da oferta, mas campos como `taxa`, `urgency_score`,
-# `lastro` detalhado e `veredito` exigem leitura do prospecto PDF.
+# - **Modo normal**: consumo da CVM Resolução 160 real via `fetch_ofertas_cvm()`
+#   + `mapear_ofertas_cvm()`. Campos estruturais (emissor, tipo, coordenador,
+#   datas, volume, flags) são reais; campos dependentes do prospecto (taxa,
+#   indexador, prazo) são marcados `taxa_estimada=True` para a UI exibir selo.
+# - **Modo demo** (`DEMO_MODE=1` ou `X-Demo-Mode: 1`): fallback explícito para
+#   `gerar_ofertas_mercado(seed=42)` para apresentação offline.
 #
-# Os endpoints `/screener`, `/offer/{id}` e derivados (`/xai`, `/lastro`,
-# `/primario-secundario`, `/compare`) anotam isso com `fonte="mock_curado"`
-# em metadata para a UI sinalizar.
-_OFERTAS_CACHE: list[Oferta] = []
+# O cache CVM é lazy-built no primeiro acesso. Em modo normal, se a CVM ou o
+# BCB (snapshot macro) falharem, o endpoint Screener devolve 503 — sem
+# fallback silencioso.
+_OFERTAS_CACHE_MOCK: list[Oferta] = []
+_OFERTAS_CACHE_CVM: list[Oferta] = []
 
 
-def _ofertas() -> list[Oferta]:
-    global _OFERTAS_CACHE
-    if not _OFERTAS_CACHE:
-        _OFERTAS_CACHE = gerar_ofertas_mercado(seed=42)
-    return _OFERTAS_CACHE
+def _ofertas_mock() -> list[Oferta]:
+    global _OFERTAS_CACHE_MOCK
+    if not _OFERTAS_CACHE_MOCK:
+        _OFERTAS_CACHE_MOCK = gerar_ofertas_mercado(seed=42)
+    return _OFERTAS_CACHE_MOCK
 
 
-def _achar_oferta(oferta_id: str) -> Oferta:
-    for o in _ofertas():
+def _ofertas_cvm() -> list[Oferta]:
+    """Lazy-build do cache de ofertas RF a partir da CVM real.
+
+    Retorna `[]` se BCB (snapshot macro) ou CVM indisponíveis — caller
+    decide entre 503 e fallback de demo.
+    """
+    global _OFERTAS_CACHE_CVM
+    if _OFERTAS_CACHE_CVM:
+        return _OFERTAS_CACHE_CVM
+    try:
+        snap = fetch_macro_snapshot()
+        if snap is None:
+            return []
+        cvm_list = fetch_ofertas_cvm(
+            apenas_em_distribuicao=True,
+            apenas_primaria=True,
+            apenas_escopo=True,
+            limit=200,
+        )
+        if not cvm_list:
+            return []
+        mapped = mapear_ofertas_cvm(cvm_list, snap)
+        if mapped:
+            _OFERTAS_CACHE_CVM = mapped
+        return mapped
+    except Exception as exc:  # noqa: BLE001
+        # Connector já loga detalhes; aqui só registramos o efeito.
+        import logging
+        logging.getLogger(__name__).warning("CVM screener: falhou (%s)", exc)
+        return []
+
+
+def _ofertas(*, demo: bool = False) -> list[Oferta]:
+    """Lista de ofertas RF para Screener e endpoints derivados.
+
+    Em modo normal: CVM Resolução 160 real (taxa estimada).
+    Em modo demo: fixture curada com taxas realistas.
+    """
+    if demo:
+        return _ofertas_mock()
+    return _ofertas_cvm()
+
+
+def _achar_oferta(oferta_id: str, *, demo: bool = False) -> Oferta:
+    for o in _ofertas(demo=demo):
         if o.id == oferta_id:
             return o
     raise HTTPException(status_code=404, detail=f"Oferta '{oferta_id}' não encontrada.")
@@ -187,6 +233,7 @@ def get_insights(request: Request):
 
 @app.get("/api/v1/market/screener", response_model=list[Oferta])
 def get_screener(
+    request: Request,
     tipo: list[TipoOferta] | None = Query(default=None),
     distribuidor: list[Distribuidor] | None = Query(default=None),
     indexador: str | None = Query(default=None),
@@ -197,18 +244,37 @@ def get_screener(
 ):
     """Lista ofertas primárias RF com filtros.
 
-    **Mock curado** (perpétuo até v1): a CVM R160 fornece estrutura mas não
-    o prospecto. Pipeline de extração de prospecto está fora do escopo TAPI.
-    Os campos derivados (taxa, urgency_score, veredito, lastro detalhado)
-    são curados manualmente. Veja `/api/v1/market/cvm/ofertas` para os dados
-    estruturais reais da CVM.
+    **D19 — Elevação a CVM real (18/05/2026)**: em modo normal o endpoint
+    consome a **CVM Resolução 160** diretamente (cache 24h via
+    `fetch_ofertas_cvm`). Campos estruturais (emissor, tipo, coordenador
+    líder, datas, volume, flags `incentivada`/`sustentável`) são reais;
+    taxa, indexador e prazo vêm de **heurística tipada** sobre macro real
+    (`MacroSnapshotBCB`) e o objeto sai com `taxa_estimada=True` — a UI
+    renderiza selo "Taxa estimada — ver prospecto" e o Raio-X degrada a
+    confiança final do waterfall para `baixa`.
+
+    Modo normal: **503** se CVM ou BCB indisponíveis (sem fallback silencioso).
+    Modo demo (`DEMO_MODE=1` ou `X-Demo-Mode: 1`): cai para
+    `gerar_ofertas_mercado(seed=42)` (fixture curada com taxas realistas).
 
     Diferencial 3 (Janela Inteligente) exposto via `apenas_janela_aberta`
     e ordenação por `urgency_score`.
     """
     from datetime import date as _date
 
-    resultado = list(_ofertas())
+    demo = is_demo_mode(request)
+    ofertas_all = _ofertas(demo=demo)
+    if not ofertas_all and not demo:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "erro": "CVM Resolução 160 ou BCB indisponíveis — o Screener depende dos dois",
+                "fonte_indisponivel": "cvm",
+                "dica": "Tente novamente em alguns minutos. Para demo offline, ative DEMO_MODE=1.",
+            },
+        )
+
+    resultado = list(ofertas_all)
 
     if tipo:
         resultado = [o for o in resultado if o.tipo in tipo]
@@ -234,9 +300,13 @@ def get_screener(
 # ============================================================
 
 @app.get("/api/v1/offer/{oferta_id}", response_model=Oferta)
-def get_oferta(oferta_id: str):
-    """Detalhe de uma oferta primária RF (mock curado — ver `/screener`)."""
-    return _achar_oferta(oferta_id)
+def get_oferta(oferta_id: str, request: Request):
+    """Detalhe de uma oferta primária RF.
+
+    Em modo normal: oferta vem do cache CVM real (taxa estimada — ver `/screener`).
+    Em modo demo: fixture curada com `seed=42`.
+    """
+    return _achar_oferta(oferta_id, demo=is_demo_mode(request))
 
 
 # ============================================================
@@ -291,8 +361,8 @@ def get_xai(oferta_id: str, request: Request):
     from backend.ml.llm_client import LLMUnavailable, generate as llm_generate
     from backend.ml.xai_explainer import explain_oferta_rf_com_sentiment
 
-    oferta = _achar_oferta(oferta_id)
     demo = is_demo_mode(request)
+    oferta = _achar_oferta(oferta_id, demo=demo)
 
     snap = fetch_macro_snapshot()
     if snap is None and not demo:
@@ -357,8 +427,8 @@ def get_xai(oferta_id: str, request: Request):
 # ============================================================
 
 @app.get("/api/v1/offer/{oferta_id}/lastro", response_model=Lastro)
-def get_lastro(oferta_id: str):
-    oferta = _achar_oferta(oferta_id)
+def get_lastro(oferta_id: str, request: Request):
+    oferta = _achar_oferta(oferta_id, demo=is_demo_mode(request))
     if oferta.lastro is None:
         raise HTTPException(
             status_code=404,
@@ -382,8 +452,8 @@ class PrimarioSecundarioResponse(BaseModel):
 
 
 @app.get("/api/v1/offer/{oferta_id}/primario-secundario", response_model=PrimarioSecundarioResponse)
-def get_primario_secundario(oferta_id: str):
-    oferta = _achar_oferta(oferta_id)
+def get_primario_secundario(oferta_id: str, request: Request):
+    oferta = _achar_oferta(oferta_id, demo=is_demo_mode(request))
     bps = oferta.premio_bps
     if bps is None:
         interpretacao = "sem_referencia"
@@ -797,8 +867,9 @@ def get_compare(
         # derivados). Quando o agregador chegar, passar aqui as séries reais.
         return comparar_ofertas_v2(a_rv, b_rv, tipo="rv", distribuicoes={})
 
-    a = _achar_oferta(id_a)
-    b = _achar_oferta(id_b)
+    demo = is_demo_mode(request)
+    a = _achar_oferta(id_a, demo=demo)
+    b = _achar_oferta(id_b, demo=demo)
     cenario = gerar_cenario_macro()
     return comparar_ofertas_v2(
         a, b,
@@ -894,7 +965,7 @@ def get_relatorio(
             termometro=cenario.termometro,
             curva_di=gerar_curva_di(),
             eventos_proximos=cenario.eventos_proximos,
-            todas_ofertas_rf=_ofertas() if incluir_rf else [],
+            todas_ofertas_rf=_ofertas(demo=demo) if incluir_rf else [],
             todas_ofertas_rv=ofertas_rv,
             anomalias=cenario.anomalias,
             noticias=noticias,
