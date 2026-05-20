@@ -295,3 +295,104 @@ Esse é o tipo de honestidade que **vende** uma POC para um banco. O contrário 
 **Ass.**
 Mesa de Renda Fixa — Distribuição Primária
 06/05/2026
+
+---
+
+## Nota de resposta — 20/05/2026
+
+> Esta nota responde ao parecer item a item, indicando como cada recomendação foi incorporada (✅), parcialmente incorporada (🟡), cortada conscientemente (❌) ou adiada para v1 (⏭). Referências cruzadas para `_docs/tarefas_ate_28_05.md` (cronograma D1→D21).
+
+### §1.1 BCB — Olinda + séries 4427/4428
+✅ **Atendida em D4.** `backend/ingestion/macro/bcb.py` agora usa Olinda `ExpectativasMercadoTop5Anuais` para o Focus IPCA fim-de-ano (substituiu a heurística `if valor >= 2.0` sobre a 4188). IPCA acumulado 12m passou a usar a série SGS **4427** já consolidada pelo BCB; composição manual via 433 ficou como fallback explícito. Documentado no docstring do módulo com referência ao parecer.
+
+### §1.2 Tesouro como benchmark de curva
+🟡 **Parcialmente atendida.** O Tesouro Transparente entrou como insumo da **curva DI base do XAI** (`ml/xai_explainer.explain_oferta_rf`), e o prêmio de prazo é calculado contra essa curva. O *campo `benchmark_tesouro` por oferta na UI* não foi criado por restrição de escopo (a tela `/screener` já carrega CVM real + selo + ícone `ⓘ` e a densidade adicional travaria o D19). Para v1 quando o pipeline de prospecto trouxer `prazo_anos` confiável.
+
+### §1.3 CVM Resolução 160 — pipeline de prospecto
+🟡 **Adotada com estratégia híbrida diferente em D19.** O pipeline de PDF→LLM com `Pydantic.with_structured_output` foi avaliado e adiado para v1 (custo de OCR + validação contra rating/setor inviável no prazo TAPI sem testes adversariais). No lugar, em D19 (18/05):
+- `core/cvm_to_oferta.py` mapeia R160 → `Oferta` com **heurística por tipo** (Debênture Incentivada → IPCA+ por Lei 12.431; Debênture → CDI; CRI/CRA → IPCA+; LF → CDI) — cobertura empírica ~70%.
+- `estimar_taxa(tipo, indexador, cdi_anual, ipca_12m)` usa `SPREAD_BASE_PP` calibrado + curva DI ao vivo (BCB). Selo `taxa_estimada=True` propagado por toda a cadeia.
+- Screener exibe badge "● CVM R160 REAL" + ícone `ⓘ` em cada linha estimada; Raio-X degrada `confianca` para `baixa` quando input é estimado + banner explicativo.
+- 28 testes novos (`backend/tests/test_cvm_to_oferta.py`).
+
+Resultado: os Diferenciais 1/2/4/7 que o parecer marcou "inviáveis com CVM apenas" passaram a ter **dado real estrutural + estimativa auditável**, sem maquiar lacuna. A curadoria manual de 10 ofertas (sugerida no parecer) ficou como fallback de `DEMO_MODE=1` apenas. Pipeline de prospecto fica no roadmap v1 (§"Itens para v1").
+
+Adicionalmente, **CVM IPE** (recomendado em §1.3 como complemento) foi integrado em D8: `backend/ingestion/news/ipe.py` consome `ipe_cia_aberta_2026.csv` com cache 6h, output unificado com o RSS collector, filtra Fato Relevante / Comunicado / Aviso. **Coordenador líder + sindicato** (campo `coordenadores: CoordenadorSindicato`) extraído do R160 e exibido no Raio-X em D14.
+
+### §1.4 ANBIMA Secundário — declarar limitação
+✅ **Atendida.** O conector foi mantido como benchmark para debêntures. A limitação de cobertura (CRI/CRA/CDB/LCI/LCA/FIDC fora do TXT diário) ficou declarada explicitamente em §12 de `tarefas_ate_28_05.md` e no README ("Limitações declaradas"). B3 boletim diário de debêntures: **cortado conscientemente em D1** (custo de integração — API institucional restrita + parser fixed-width COTAHIST — incompatível com prazo TAPI); documentado como evolução futura no §"Itens para v1".
+
+### §1.5 Yahoo → B3/BRAPI
+✅ **Atendida em D1 (10/05).** Yahoo removido. BRAPI restaurado como **benchmark/cotação apenas** (cotação de ações em follow-on, Ibovespa no termômetro), nunca como dado regulatório. Cache TTL 5min + tier free 250 req/dia documentado. Ibov reposicionado: aparece no termômetro macro e como contexto no Renda Variável, não como destaque do produto. B3 oficial fica para v1 (mesmo motivo de §1.4).
+
+### §1.6 Notícias — IPE prioritário + score + dedupe
+✅ **Atendida em D8.** Três pontos cobertos:
+1. **CVM IPE como feed prioritário** — `news/ipe.py` integrado, prioridade `CVM IPE > Brazil Journal > InfoMoney > G1` no dedupe.
+2. **Score ponderado de match de emissor** — `score_match_emissor(titulo, resumo, emissores) = 0.6×título + 0.3×resumo + 0.1×emissores_match` substituiu o substring boolean. Resolve o caso "Vale a pena investir" (score baixo) vs "Vale anuncia captação" (score alto).
+3. **Dedupe por similaridade** — `difflib.SequenceMatcher` ratio ≥ 0.85 (Levenshtein-like da stdlib, sem dependência nova).
+
+Não atendido: aviso de paywall para Brazil Journal quando resumo < 200 chars (pequeno gap UX; v1).
+
+### §2.1 Rating — tabela CSV curada
+🟡 **Adotada parcialmente, sem CSV explícito.** Em vez de `backend/data/ratings_curated.csv`, o rating entra no produto via **tabela de prêmio de crédito por rating** dentro de `ml/xai_explainer.py` (driver "prêmio crédito" da decomposição aditiva da TEA). Não há campo `rating` exibido na ficha da oferta porque o R160 não publica rating e, sem prospecto extraído, qualquer rating exibido seria curado manualmente — preferimos a estratégia "estimativa explícita com selo" do D19 a uma curadoria manual escondida atrás de campo aparentemente firme. Tabela curada de ratings volta no v1 com o pipeline de prospecto.
+
+### §2.2 Calendário Macro completo
+✅ **Atendida em D9-D10.** `backend/ingestion/macro/calendar.py` integra 3 fontes oficiais:
+- **COPOM** via `bcb.gov.br/api/conteudo/app/copom/calendariocopom`.
+- **IPCA IBGE** via `servicodados.ibge.gov.br/api/v3/calendario?produto=9258` (IPCA cheio + IPCA-15).
+- **Leilões Tesouro** via snapshot do cronograma anual 2026 (`_CRONOGRAMA_TESOURO_2026`; API CKAN do TN tem URLs de resource instáveis, snapshot foi a opção pragmática).
+
+`fetch_eventos_proximos(dias=30)` agrega as 3 fontes (cada uma falha independente), ordena por (data, relevância), cache disco TTL 24h. Integrado em `/api/v1/market/insights` e `/api/v1/report`. Diferencial 6 deixou de ser vaporware.
+
+### §2.3 Disclaimer regulatório
+✅ **Atendida em D17.** Texto integral da §2.3 deste parecer (CVM Res. 19/20) foi adotado verbatim. `src/lib/disclaimer.ts` controla cookie de 1 ano + localStorage + eventos; `DisclaimerFooter` aparece em todas as páginas (`.no-print`); `DisclaimerModal` auto-abre no primeiro acesso e é reabrível pelo footer; PDF do `/relatorio` tem `.print-disclaimer` dedicado. Wired em `app/layout.tsx`.
+
+### §2.4 Rastreabilidade de cada número ("ver fonte")
+✅ **Atendida em D18.** `src/components/VerFonte.tsx` (popover reutilizável, ícone (i), click-outside + Esc, selo de `confianca`). Catálogo central em `src/lib/fontes.ts` (BCB SGS, CVM R160, CVM IPE, ANBIMA secundário, BRAPI, IBGE/COPOM, Prospecto) + helper `fonteDaUrl(url, extra)` que reidrata o `CriterioScore.fonte_url` vindo do backend.
+
+Plugado em: Dashboard KPIs (SELIC/IPCA/USD/Ibov), Raio-X RF (taxa final + cada driver XAI), Raio-X RV (atratividade + drivers), Compare (cada `CriterioScore` da tabela), Relatório (indicadores macro §1). Botão `.no-print` — não polui PDF.
+
+### §3 Viabilidade dos diferenciais — releitura pós-D21
+
+| # | Diferencial | Viabilidade declarada no parecer | Status entregue 20/05 |
+|---|---|---|---|
+| 1 | Lastro Decoder (CRI/CRA) | 70% pós-melhorias | 🟡 cortado v0 — estrutura R160 + flag incentivada/sustentável sim; composição detalhada do lastro só com prospecto (v1) |
+| 2 | Primário ↔ Secundário | 80% pós-melhorias | ✅ debêntures via ANBIMA secundário + spread vs benchmark; cobertura declarada |
+| 3 | Janela de Reserva | 90% pós-melhorias | ✅ datas reais do R160 + calendário macro D9 sinaliza colisão com COPOM/IPCA |
+| 4 | Macro-XAI Waterfall | 75% pós-melhorias | ✅ D11/D14/D15 — decomposição aditiva em pp para RF e em pontos 0-100 para RV; selo de confiança por driver |
+| 5 | RAG notícias | 90% pós-melhorias | ✅ IPE + RSS + dedupe + score ponderado de emissor (D8) |
+| 6 | Macro Calendar | 85% pós-melhorias | ✅ COPOM + IPCA + Tesouro integrados (D9-D10) |
+| 7 | Head-to-Head | 85% pós-melhorias | ✅ Compare multi-tipo `?tipo=rf\|rv\|fii_emissao` (D16 + D20) com `CriterioScore` v2 |
+
+**Reposicionamento estratégico declarado em D12**: o produto deixou de ser "comparador" puro e virou **motor auditável de detecção contextual de desvios de precificação em ofertas primárias** (scoring estrutural + detection layer `anomaly.py` + composição `opportunity.py` + contextualização IA via `xai_explainer`). O parecer cobre a primeira camada; D13/D13.5/D14.5 montaram as outras três.
+
+### §4 Plano P0/P1 — checklist de entrega
+| Prio | Item | Status | Onde |
+|---|---|---|---|
+| P0 | Pipeline de prospecto (10 ofertas curadas) | ⏭ v1 | substituído pela estratégia híbrida D19 |
+| P0 | Tabela curada de ratings | 🟡 indireta | via tabela prêmio crédito no XAI |
+| P0 | Substituir Yahoo por B3/BRAPI | ✅ D1 | BRAPI restaurado, B3 oficial v1 |
+| P0 | Disclaimer + "ver fonte" | ✅ D17/D18 | texto do parecer adotado verbatim |
+| P1 | IPE CVM no news collector | ✅ D8 | feed prioritário |
+| P1 | Calendário macro COPOM+IPCA+Tesouro | ✅ D9-D10 | 3 fontes oficiais |
+| P1 | Focus IPCA via Olinda + 4427/4428 | ✅ D4 | série 4427 + Olinda Top5Anuais |
+| P1 | Dedupe + score no news matching | ✅ D8 | SequenceMatcher 0.85 + score ponderado |
+| P2 | Tesouro como benchmark de curva | 🟡 via XAI | sem campo UI dedicado |
+| P2 | B3 boletim diário de debêntures | ⏭ v1 | custo vs prazo TAPI |
+| P3 | Pipeline contínuo de prospectos | ⏭ v1 | roadmap |
+
+**Resumo do esforço:** P0 essenciais entregues (3 de 4 com substituição declarada); P1 100% entregue; P2 parcial; P3 explicitamente v1. Itens marcados ⏭ estão documentados no §"Itens para v1" de `_docs/tarefas_ate_28_05.md` com plano e fontes-alvo.
+
+### §5 Veredito — concordância
+O parecer fechou com "POC bem definida deixa claro o caminho de produção. O deck final deve declarar: o que está pronto, o que não está pronto e por quê, e quanto custa fazer". A entrega 20/05 honra essa orientação:
+- **Pronto** está no README (§"Status atual") + `_docs/demo.md`.
+- **Não pronto e por quê** está em §12 ("Limitações Declaradas") e §10 D1 ("BRAPI vs B3 oficial: custo de integração vs prazo TAPI").
+- **Quanto custa fazer** está no §"Itens para v1" com pipeline de prospecto + scraping de vitrines + securitizadoras + ratings detalhados por agência.
+
+Mantemos a regra inegociável do parecer: **honestidade institucional vende a POC; esconder lacunas mata**. Por isso optamos por "taxa estimada — prospecto não lido" com selo visível e link para o PDF na CVM, em vez de número curado escondido.
+
+---
+
+**Ass.**
+Equipe de Produto — Agente Inteligente de Ofertas Primárias
+20/05/2026

@@ -74,7 +74,7 @@ Todos esses números vêm de `math_engine` aplicado sobre dados das fontes reais
 - ✅ `backend/ingestion/news/collector.py` — RSS.
 
 ### A refazer
-- 🟡 `backend/ingestion/macro/bcb.py` — corrigir série Focus IPCA (4188 → Olinda API) e usar 4427/4428 para acumulado 12m (recomendação do parecer sênior).
+- ✅ `backend/ingestion/macro/bcb.py` (D4) — Focus IPCA migrou de SGS 4188 (heurística frágil `if valor >= 2.0`) para Olinda `ExpectativasMercadoTop5Anuais`; IPCA 12m acumulado passou a usar SGS 4427 consolidado pelo BCB (fallback de composição via 433 mantido). Recomendação §1.1 do parecer sênior atendida.
 
 ### A criar (P1)
 - ✅ `backend/ingestion/news/ipe.py` — CVM IPE/Fato Relevante como feed prioritário (D8).
@@ -188,7 +188,7 @@ Captura o ponto: *nem toda anomalia é oportunidade; nem toda oportunidade vem d
 - 🟡 `backend/ml/xai_explainer.py` (D11):
   - ✅ `explain_oferta_rf(oferta, cdi_anual, ipca_anual, sentiment)` — decomposição aditiva da TEA via `math_engine`: curva DI base (BCB), prêmio prazo (heurística capada), prêmio crédito (tabela por rating), sentiment 30d (driver opcional, conversão qualitativa→pp), residual emissor (fecha a soma). Explicações determinísticas. LLM (Groq) só atua na síntese livre `sintetica_llm` do endpoint (já existia).
   - ✅ `explain_oferta_rf_com_sentiment(oferta, cdi_anual, ipca_anual)` — wrapper que busca `sentiment_emissor_30d` antes; resiliente a falha do agregador.
-  - 🔴 `explain_oferta_rv(oferta_rv)` — fica para D15 (Raio-X variante RV).
+  - ✅ `explain_oferta_rv(oferta_rv)` — D15 fechado: 5 drivers (múltiplo setor, faixa de preço, qualidade coordenador, sentiment, tamanho normalizado) + wrapper `explain_oferta_rv_com_sentiment`. Endpoint `/api/v1/offer/rv/{id}/xai` plugado. 16 testes em `test_xai_rv.py`.
   - ❌ `explain_emissao_fii(emissao)` — sem dataset CVM público; fora do escopo.
 - ✅ `backend/ml/sentiment_analyzer.py` (D11) — renomeado de `sentiment.py`. Mantém `enriquecer_noticias` (best-effort com cache LRU por URL) e adiciona `sentiment_emissor_30d` (agregação ponderada por recência da janela 30d, usada como driver no XAI). Score qualitativo via Groq `llama-3.1-8b-instant`; único output numérico permitido ao LLM.
 - ✅ `backend/ml/llm_client.py` — wrapper único do LLM remoto (Groq SDK), singleton via `lru_cache`. Erro: `LLMUnavailable` (alias `OllamaUnavailable` mantido para compat). `score_sentiment` parseia número defensivo (clamp [-1,+1]). **Antes 15/05**: `langchain-ollama` ChatOllama com `qwen2.5-coder:7b` — migrado por cold-start de 20-30s do Ollama travar o `/xai`.
@@ -242,9 +242,9 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
   - **Síntese interpretativa do agente** (Ollama, longa)
   - **Fontes utilizadas + disclaimer regulatório CVM Res. 19/20**
   - Export: botão "Imprimir / Salvar PDF" → `window.print()` + CSS `@media print`.
-- 🟡 `app/raio-x/page.tsx` — virar `app/raio-x/[id]/page.tsx` com switch por `?tipo=rf|rv`:
-  - `?tipo=rf` (default) → layout atual.
-  - `?tipo=rv` → header com tipo de oferta + faixa de preço; Waterfall (múltiplo setor, faixa vs comparáveis, qualidade coordenador, sentiment, tamanho); cards-âncora; notícias do emissor.
+- ✅ `app/raio-x/page.tsx` — D15 fechado via router fino sob `Suspense` + filho `_RaioXRV.tsx` (não virou rota dinâmica `[id]` — `?id=&tipo=rf|rv` cobre o caso sem mudar a URL):
+  - `?tipo=rf` (default) → layout RF (taxa final, waterfall pp, histórico 12m).
+  - `?tipo=rv` → header com tipo + faixa de preço; Waterfall em pontos de atratividade (0-100); cards-âncora (volume, setor, status); coordenador líder + sindicato. Compatível com selo de confiança e VerFonte por driver.
 - ✅ `app/compare/page.tsx` — aceita `?tipo=rf|rv|fii_emissao` e renderiza tabela de critérios apropriada (D16 commit `933c4db` para RF/RV; D20 commit `491e2fd` para FII).
 - ✅ `app/fiis/emissoes/page.tsx` (**D20, 19/05**) — listagem de emissões primárias de FII com badge "● CVM R160 REAL", banner sobre a proxy da taxa adm, KPIs (emissões ativas / volume total / listados), checkbox de seleção (máx 2) e deep-link para `/compare?tipo=fii_emissao`. Entrada "🏢 Emissões FII" no Sidebar.
 - 🟡 `app/renda-variavel/page.tsx` — trocar para B3 D-1 (cotação atual da empresa em follow-on como benchmark) e adicionar destaque visual no Coordenador Líder.
@@ -254,9 +254,10 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
 - ✅ **Entrada "Emissões FII" no Sidebar voltou em D20** — *não* é vitrine de listados, é listagem de **emissões primárias** com fonte regulatória (R160 Anexo C + Informe Mensal), alinhada ao escopo TAPI.
 
 ### A criar
-- 🔴 `src/components/ErroFonte.tsx` — banner reutilizável "Fonte X indisponível, tente novamente em N min" (modo normal, 503).
-- 🔴 `src/components/SeloDemo.tsx` — selo "DEMO MODE — dados sintéticos" exibido em todas as páginas quando `X-Demo-Mode` ativo.
-- 🔴 `src/components/PrintLayout.tsx` — wrapper com CSS `@media print` (margens, page-break, esconder sidebar).
+- ✅ `src/components/ErroFonte.tsx` — banner reutilizável com `propsDoErro(err)` derivado de `ApiError` (status + `fonte_indisponivel` + dica + retry opcional). Plugado em dashboard, screener, compare, raio-x RF/RV, renda-variável, fiis/emissoes e relatório.
+- ✅ `src/components/SeloDemo.tsx` — selo "DEMO MODE — dados sintéticos" exibido quando `X-Demo-Mode` ativo.
+- ✅ Print layout — implementado via `@media print` em `app/globals.css` (page A4, page-break-inside avoid, classes `.no-print`, `.print-card`, esconde sidebar/nav/buttons). Abordagem class-based em vez de wrapper component — mais limpa e composável.
+- ✅ `src/components/EstadoTabela.tsx` (D21) — `SkeletonTabela` (shimmer animado) + `EmptyTabela` (mensagem + ícone + CTA opcional). Plugado em Screener, Emissões FII e Renda Variável.
 
 ---
 
@@ -299,9 +300,9 @@ Como o screener de listados foi cortado, **não é necessário segregar endpoint
   - `src/lib/fontes.ts` — catálogo central (BCB SGS, CVM R160, CVM IPE, ANBIMA secundário, BRAPI, IBGE/COPOM, Prospecto) + helper `fonteDaUrl(url, extra)` que reidrata o `CriterioScore.fonte_url` vindo do backend.
   - Plugado em: Dashboard KPIs (SELIC/IPCA/USD/Ibov via `Metric.fonte`), Raio-X RF (taxa final + cada driver XAI mapeado pra sua fonte), Raio-X RV (atratividade + drivers), Compare (cada `CriterioScore` na tabela), Relatório (indicadores macro do §1 via `Indicador.fonte`).
   - Botão escondido na impressão (`.no-print`); popover não polui o PDF gerado pelo `/relatorio`.
-- 🔴 Loading skeletons em todas as tabelas pesadas.
-- 🔴 Empty states com CTA claro ("nenhuma oferta corresponde aos filtros — limpar filtros").
-- 🔴 **Estados de erro de fonte** (política sem-mock) — banner amarelo "Fonte X indisponível desde HH:MM, dado pode estar desatualizado" em cada bloco.
+- ✅ Loading skeletons nas tabelas pesadas (D21) — `SkeletonTabela` plugado em Screener, Emissões FII, Renda Variável (`linhas × colunas` configuráveis, shimmer via keyframes).
+- ✅ Empty states com CTA claro (D21) — `EmptyTabela` distingue "sem dados da fonte" (sem CTA) vs "filtros zerados" (CTA "Limpar filtros/busca" que reseta os filtros da página).
+- ✅ **Estados de erro de fonte** (política sem-mock) — `ErroFonte` exibe "{Fonte} indisponível" + mensagem + dica + retry opcional. Cobertura completa: dashboard, screener, compare, raio-x RF/RV, renda-variavel, fiis/emissoes, relatorio. Copiloto trata erro inline (UX adequada ao chat).
 
 ---
 
@@ -392,16 +393,18 @@ Distribuição empírica desta proxy: p25=0,17%, p50=0,60%, p75=1,21%, p90=3,83%
 
 ## 9. Documentação
 
-- 🔴 `_docs/parecer_assessor_senior.md` — adicionar nota de resposta datada de 10/05/2026 ao final, listando como cada recomendação foi incorporada (incluindo as que foram cortadas e por quê).
-- 🟡 `README.md` — atualizar:
-  - Escopo (foco TAPI: ofertas primárias RF + RV + emissões primárias FII).
-  - Política sem-mock (comportamento em caso de fonte indisponível).
-  - Endpoints atuais (sem segregação rf/rv/fii por enquanto).
-  - Configurar Groq: `GROQ_API_KEY` (chave em https://console.groq.com/keys) e `GROQ_MODEL` (default `llama-3.1-8b-instant`) em `backend/.env`.
-  - Cache local B3 D-1.
-  - **Seção "Recorte do Projeto"**: foco em ofertas primárias por aderência ao TAPI BTG×XP.
-  - **Seção "Limitações"**: cobertura parcial RV, dependência de scraping/APIs públicas, ausência de dados institucionais privados, limitação temporal de notícias, simplificações de modelagem.
-- 🟡 `_docs/perguntas_kickoff_btg.md` — marcar perguntas que viraram decisões e mover para histórico.
+- ✅ `_docs/parecer_assessor_senior.md` (D21, 20/05) — nota de resposta datada anexa ao final, item a item (§1.1 → §5), com tabela de status do plano P0/P1 do parecer e releitura da viabilidade dos 7 diferenciais pós-D20. Recomendações marcadas ✅ atendida / 🟡 parcial / ⏭ v1, com justificativa.
+- ✅ `README.md` (D21) — reescrito:
+  - Escopo TAPI (RF + RV + emissões FII primárias) explícito no topo.
+  - **Seção "Recorte do Projeto"** (aderência ao TAPI BTG×XP).
+  - **Seção "Política de fontes — sem mock silencioso"** (503 com payload `fonte_indisponivel` em modo normal; mock opt-in via `X-Demo-Mode`).
+  - **Seção "Endpoints da API"** segmentada por escopo (macro / RF / RV / FII / compare / relatório / copiloto).
+  - **Seção "Stack"** atualizada para Groq (`llama-3.1-8b-instant`, LPU ~150ms) com nota explicativa da migração Ollama→Groq em 15/05.
+  - **Seção "Setup local"** com configuração `GROQ_API_KEY` + `GROQ_MODEL` + `DEMO_MODE`.
+  - **Seção "Limitações declaradas"** (cópia operacional do §12: APIs públicas, cobertura parcial RV, ausência de feeds proprietários, amostra pequena, R160 sem taxa, proxy taxa adm FII).
+  - **Seção "Status atual (D20)"** com 276 testes e 7 telas.
+  - **Roadmap v1** com pipeline de prospecto PDF + scraping vitrines + securitizadoras + ratings.
+- ✅ `_docs/perguntas_kickoff_btg.md` (D21, 20/05) — tabela "Status — atualizado 20/05/2026" no topo com 16 itens (§1→§13.3) categorizados ✅ resolvido / 🟡 reduzido / ⏸ aberto, apontando para `tarefas_ate_28_05.md` §0. Perguntas originais mantidas como histórico do raciocínio.
 - 🔴 `_docs/manual_metricas_ofertas_primarias.md` (NOVO, renomeado do `manual_metricas_rv_fii`) — definição matemática rigorosa de cada métrica de oferta primária (Tamanho, Spread vs benchmark, Prêmio vs secundário, TIR, DU/DC, qualidade do coordenador) com exemplo numérico e fonte.
 
 ---
@@ -422,14 +425,14 @@ Distribuição empírica desta proxy: p25=0,17%, p50=0,60%, p75=1,21%, p90=3,83%
 | D13 ✅ | `core/scoring.py` (novo módulo, `comparator.py` preservado como legado RF até D16) — 3 variantes: RF (wrapper sobre comparator v1), RV (5 critérios base + desconto/diluição em FO, total 7 sub-itens), FII Emissão (5 critérios). Payload `CriterioScore` v2 completo. `core/distribuicoes.py` — funções puras (percentile_rank, confianca_de, score_1_5, bandas, magnitude_anomalia). Models estendidos: `CriterioScore`, `AnomalyFlag` (pronto pra D13.5), `CoordenadorSindicato`, `EmissaoFII`, `TipoComparacao`, `ConfiancaScore`, `ComparacaoScore`; +campos opcionais em OfertaRV (`lockup_meses`, `qtd_acoes_existentes`, `cnpj_coordenador_lider`, `demais_coordenadores`). 42 testes novos (185 total, todos verdes). |
 | D13.5 ✅ (½d) | `core/anomaly.py` — 3 detectores estatísticos: residual XAI |z|≥2 por rating, spread vs média por tipo, prêmio secundário top decil. API `detectar_anomalias(oferta, drivers_xai, distribuicoes, threshold_z=2.0) -> list[AnomalyFlag]`. N<5 ou janela curta suprime flag (sem falso positivo). 21 testes novos (206 total, todos verdes). |
 | D14 ✅ | Coordenador líder + sindicato no Raio-X: campo `coordenadores: CoordenadorSindicato \| None` em `Oferta` (RF) e `OfertaRV`, espelhado em `mockData.ts`; `XAIResponse` propaga `coordenadores`; card no Raio-X exibe líder em destaque + chips do sindicato (oculto quando ausente). Propagação visual da confiança: `XAIDriver.confianca` (BCB→alta, prêmio prazo→media, crédito→media, sentiment→f(N), residual→baixa) + componente reutilizável `SeloConfianca` ao lado do header de taxa, no tooltip do waterfall e em lista compacta com selo por driver. **Operacional 15/05**: trocado Ollama local por Groq hospedado (`llama-3.1-8b-instant`) — eliminou cold-start de 20-30s que travava a UX; carregamento do XAI desacoplado da oferta no Raio-X (renderiza header imediato), com timeout no `apiGet` (20s pro `/xai`). |
-| D14.5 (½d) | `core/opportunity.py` — composição fina `score ≥ mediana_tipo OR residual_anomalo_explicável`. Integra na seção "Anomalias detectadas" do `/relatorio`. |
-| D15 | Raio-X variante `?tipo=rv` (header + waterfall com critérios primários) |
+| D14.5 ✅ (½d) | `core/opportunity.py` — composição fina `oportunidade = anomaly_flag AND (score ≥ mediana_tipo OR residual_anomalo_explicável)`. API `detectar_oportunidades(ofertas, drivers_xai_por_oferta, distribuicoes, *, threshold_z=2.0)`. Anomalias `confianca: baixa` ficam `acionavel=False` (overfitting narrativo bloqueado por construção). Integrado em `core/relatorio.py` (seção "Anomalias detectadas"). Testes em `test_opportunity.py`. |
+| D15 ✅ | Raio-X variante `?tipo=rv` — `explain_oferta_rv` em `ml/xai_explainer.py` (5 drivers: múltiplo setor, faixa de preço, qualidade coordenador, sentiment, tamanho) + `_RaioXRV.tsx` (header com tipo + faixa, waterfall em pontos 0-100, cards-âncora volume/setor/status, coordenador líder + sindicato). Router fino sob `Suspense` em `raio-x/page.tsx`. Endpoint `/api/v1/offer/rv/{id}/xai`. 16 testes em `test_xai_rv.py`. |
 | D16 ✅ | Compare UI multi-tipo `?tipo=rf|rv` (commit `933c4db`). Variante `?tipo=fii_emissao` ficou para D20 (lacuna identificada 18/05, fechada em 19/05 — ver D20). |
 | D17 ✅ | Disclaimer regulatório fixo + modal de aceite. `src/lib/disclaimer.ts` (cookie 1 ano + localStorage + eventos); `DisclaimerFooter` (rodapé fino em todas as páginas, `.no-print` — o `/relatorio` mantém seu próprio `.print-disclaimer` dedicado); `DisclaimerModal` (auto-abre no primeiro acesso, reabrível pelo botão "Ver completo" do footer). Texto integral do parecer §2.3 (CVM Res. 19/20). Wired em `app/layout.tsx`. |
 | D18 ✅ | "Ver fonte" em cada número (popover): `VerFonte` reutilizável + catálogo `src/lib/fontes.ts` espelhando o backend (`_FONTE_RF_POR_CRITERIO`) + `fonteDaUrl` reidratando `CriterioScore.fonte_url`. Plugado no Dashboard, Raio-X RF/RV, Compare e Relatório. Botão `.no-print` (não aparece no PDF). |
 | D19 ✅ (18/05) | **Elevação a CVM real — completa em 1 dia**: `core/cvm_to_oferta.py` (heurística por tipo + estimador de taxa) · campo `taxa_estimada` no schema · `/api/v1/market/screener` agora consome CVM R160 real (mock vira fallback DEMO_MODE; 503 sem fallback silencioso) · Screener com badge "● CVM R160 REAL" + ícone `ⓘ` por linha estimada · Raio-X degrada confiança para `baixa` quando input estimado + banner explicativo · **28 testes novos** (262 totais). |
 | **D20 ✅ (19/05)** | **Pipeline FII completo com fontes reais (commit `491e2fd`)** — escalada do D20a original (½d → 1d pra cobrir tudo): novo conector `connectors/cvm_fii.py` (Informe Mensal Estruturado, cache TTL 7d, taxa adm via proxy `Taxa_Adm_Pagar/PL × 12` empiricamente calibrada) · `connectors/cvm.fetch_emissoes_fii_cvm()` (slice "Cotas de FII"/"FIAGRO-FII" do R160 Anexo C) · `core/cvm_to_emissao_fii.py` mapper · 3 endpoints novos (`/market/emissoes-fii`, `/emissao-fii/{id}`, `/compare?tipo=fii_emissao`) · tela `app/fiis/emissoes/page.tsx` + integração no `/compare` + entrada no Sidebar · **14 testes novos** (276 totais). Detalhamento em §8.6. Decisão DY adiada pra v1 (ver §0). |
-| D21 | Polish (loading skeletons + empty states + estados de erro de fonte), README/deck atualizado (Recorte + Limitações), nota de resposta no parecer. |
+| **D21 ✅ (20/05)** | **Polish + fechamento documental:** (1) `EstadoTabela.tsx` (Skeleton + Empty com CTA) plugado em Screener/Emissões FII/Renda Variável (commit `fe6f11b`); (2) README reescrito com seções "Recorte do Projeto" + "Política sem-mock" + "Configuração Groq" + "Endpoints atuais" + "Limitações declaradas"; (3) **Nota de resposta datada** anexa ao `parecer_assessor_senior.md` (§1.1→§5 + tabela P0/P1 + releitura dos 7 diferenciais); (4) **Tabela de status** no topo do `perguntas_kickoff_btg.md` (16 itens categorizados ✅/🟡/⏸). |
 | **D22 (28/05)** | Entrega final |
 
 ---

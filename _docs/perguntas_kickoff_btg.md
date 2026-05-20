@@ -6,6 +6,32 @@
 
 ---
 
+## Status — atualizado 20/05/2026 (D21)
+
+Sem reunião formal de kickoff confirmada com o BTG, as premissas abaixo foram resolvidas internamente (ver `_docs/tarefas_ate_28_05.md` §0 "Decisões — RESOLVIDAS em 10/05") ou por insumo do parceiro Carol (15/05).
+
+| § | Tema | Status | Resolução |
+|---|---|---|---|
+| 1 | Audiência alvo | ✅ resolvido | Assessor / RM da rede BTG Digital (aderência ao TAPI) |
+| 2 | Fontes de dados oficiais | ✅ resolvido | CVM R160 + IPE + BCB + ANBIMA + BRAPI; B3 e ANBIMA Data fora do v0 |
+| 3 | Notícias para RAG | ✅ resolvido | RSS público (G1/InfoMoney/Brazil Journal) + CVM IPE; sem Bloomberg/Refinitiv |
+| 4 | Informação privada × pública | ✅ resolvido | Apenas dados públicos; pré-marketing ignorado |
+| 5 | Lastro Decoder | 🟡 reduzido | Cortado v0 (depende de prospecto); R160 estrutural + flags incentivada/sustentável |
+| 6 | Macro Calendar Awareness | ✅ resolvido | COPOM + IPCA + Tesouro (D9-D10); badge informativo, não alerta proativo |
+| 7 | Primário ↔ Secundário | 🟡 escopo declarado | Debêntures via ANBIMA; CRI/CRA/CDB ficam fora por liquidez secundário; limitação documentada |
+| 8 | Métricas de sucesso | ⏸ aberto | Sem KPI formal além do TAPI; usamos aderência ao TAPI + parecer sênior |
+| 9 | Apresentação final | ⏸ aberto | Assume-se: deck + demo navegável + README + código git |
+| 10 | Pós-projeto e evolução | ⏸ aberto | Roadmap v1 documentado em `tarefas_ate_28_05.md` §"Itens para v1" |
+| 11 | Riscos (Next.js, prazo, scraping) | ✅ resolvido | Next.js+FastAPI mantido (validado pelo parceiro 15/05); scraping vitrines → v1; mock só em `DEMO_MODE` |
+| 12 | Logística | ⏸ aberto | Comunicação assíncrona; sem mentor técnico designado |
+| 13.1 | Framing classificação × detecção | ✅ resolvido | Detecção com explicação rastreável é o spotlight (arquitetura `scoring → anomaly → opportunity → xai`) |
+| 13.2 | Tolerância a amostra pequena | ✅ resolvido | Selo `confianca: baixa/media/alta` no payload; anomalias `confianca:baixa` marcadas "indicativa, não acionável" |
+| 13.3 | Detecção × prazo TAPI | ✅ resolvido | Regras estatísticas auditáveis (z-score do residual XAI, z-score de spread); sem ML supervisionado no v0 |
+
+Perguntas abaixo mantidas integralmente como **histórico do raciocínio** que levou às decisões. Itens ⏸ ficam para o ponto de contato pós-entrega ou no próprio dia 28/05.
+
+---
+
 ## 1. Audiência e caso de uso prioritário
 
 A solução pode atender 3 perfis distintos com priorizações conflitantes. Qual é o foco?
