@@ -6,6 +6,7 @@ import { Building2, ArrowUpRight, GitCompare, Info } from 'lucide-react';
 import type { EmissaoFII } from '@/src/data/mockData';
 import { fetchEmissoesFII, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { SkeletonTabela, EmptyTabela } from '@/src/components/EstadoTabela';
 
 function fmtMilhoes(n: number | null): string {
   if (n == null) return '—';
@@ -31,6 +32,7 @@ export default function EmissoesFIIPage() {
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [busca, setBusca] = useState('');
   const [apenasListados, setApenasListados] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
 
   useEffect(() => {
@@ -43,6 +45,8 @@ export default function EmissoesFIIPage() {
       } catch (err) {
         if (isAbortError(err)) return;
         setErro(propsDoErro(err));
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     })();
     return () => ctrl.abort();
@@ -216,6 +220,20 @@ export default function EmissoesFIIPage() {
 
       {/* Tabela */}
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', overflow: 'hidden' }}>
+        {loading && emissoes.length === 0 ? (
+          <SkeletonTabela linhas={8} colunas={7} />
+        ) : filtradas.length === 0 ? (
+          <EmptyTabela
+            mensagem={emissoes.length === 0
+              ? 'Nenhuma emissão de FII retornada pela CVM.'
+              : 'Nenhuma emissão corresponde à busca / filtro.'}
+            cta={emissoes.length === 0 ? undefined : {
+              texto: 'Limpar busca',
+              onClick: () => { setBusca(''); setApenasListados(false); },
+            }}
+          />
+        ) : (
+        <>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: 'var(--surface-hover)' }}>
@@ -290,6 +308,8 @@ export default function EmissoesFIIPage() {
           <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', borderTop: '1px solid var(--border)' }}>
             Exibindo 50 de {filtradas.length} emissões. Refine pela busca.
           </div>
+        )}
+        </>
         )}
       </div>
 

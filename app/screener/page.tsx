@@ -6,6 +6,7 @@ import { gerar_ofertas_mercado, Oferta } from '@/src/data/mockData';
 import { fetchScreener, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { SkeletonTabela, EmptyTabela } from '@/src/components/EstadoTabela';
 import { Filter, AlertCircle, ArrowUpRight, CheckCircle2, GitCompare, Info } from 'lucide-react';
 
 export default function ScreenerPage() {
@@ -15,6 +16,7 @@ export default function ScreenerPage() {
   const [filtroRisco, setFiltroRisco] = useState('Todos');
   const [fonte, setFonte] = useState<'api' | 'mock_demo'>('api');
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
+  const [loading, setLoading] = useState(true);
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
 
   function toggleSelecao(id: string) {
@@ -45,6 +47,8 @@ export default function ScreenerPage() {
           setOfertas(gerar_ofertas_mercado());
           setFonte('mock_demo');
         }
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     })();
     return () => ctrl.abort();
@@ -214,6 +218,20 @@ export default function ScreenerPage() {
 
       {/* Tabela de Ofertas */}
       <div style={{ background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
+        {loading && ofertas.length === 0 ? (
+          <SkeletonTabela linhas={8} colunas={8} />
+        ) : filtradas.length === 0 ? (
+          <EmptyTabela
+            mensagem={ofertas.length === 0
+              ? 'Nenhuma oferta retornada pelo Screener.'
+              : 'Nenhuma oferta corresponde aos filtros aplicados.'}
+            cta={ofertas.length === 0 ? undefined : {
+              texto: 'Limpar filtros',
+              onClick: () => { setFiltroProduto('Todos'); setFiltroRisco('Todos'); },
+            }}
+          />
+        ) : (
+        <>
         <table>
           <thead>
             <tr>
@@ -292,6 +310,8 @@ export default function ScreenerPage() {
           <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', borderTop: '1px solid var(--border)' }}>
             Exibindo 30 de {filtradas.length} ofertas. Use os filtros para refinar.
           </div>
+        )}
+        </>
         )}
       </div>
 

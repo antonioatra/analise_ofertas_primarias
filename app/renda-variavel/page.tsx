@@ -6,6 +6,7 @@ import { gerar_ofertas_rv, OfertaRV } from '@/src/data/mockData';
 import { fetchOfertasRV, isAbortError } from '@/src/lib/api';
 import { getDemoMode } from '@/src/lib/demoMode';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
+import { SkeletonTabela, EmptyTabela } from '@/src/components/EstadoTabela';
 
 const TIPOS: Array<'Todos' | 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR'> = [
   'Todos', 'IPO', 'Follow-on', 'Re-IPO', 'Listagem BDR',
@@ -37,6 +38,7 @@ export default function RendaVariavelPage() {
   const [filtroStatus, setFiltroStatus] = useState<string>('Todos');
   const [busca, setBusca] = useState('');
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -52,6 +54,8 @@ export default function RendaVariavelPage() {
           setOfertas(gerar_ofertas_rv());
           setFonte('mock_demo');
         }
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     })();
     return () => ctrl.abort();
@@ -158,6 +162,20 @@ export default function RendaVariavelPage() {
 
       {/* Tabela */}
       <div style={{ background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
+        {loading && ofertas.length === 0 ? (
+          <SkeletonTabela linhas={8} colunas={9} />
+        ) : filtradas.length === 0 ? (
+          <EmptyTabela
+            mensagem={ofertas.length === 0
+              ? 'Nenhuma oferta RV retornada pela CVM.'
+              : 'Nenhuma oferta corresponde aos filtros aplicados.'}
+            cta={ofertas.length === 0 ? undefined : {
+              texto: 'Limpar filtros',
+              onClick: () => { setFiltroTipo('Todos'); setFiltroStatus('Todos'); setBusca(''); },
+            }}
+          />
+        ) : (
+        <>
         <table>
           <thead>
             <tr>
@@ -242,10 +260,7 @@ export default function RendaVariavelPage() {
             Exibindo 30 de {filtradas.length} ofertas. Use os filtros para refinar.
           </div>
         )}
-        {filtradas.length === 0 && (
-          <div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            Nenhuma oferta corresponde aos filtros aplicados.
-          </div>
+        </>
         )}
       </div>
 
