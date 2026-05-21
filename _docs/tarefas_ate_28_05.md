@@ -157,7 +157,7 @@ Todos esses números vêm de `math_engine` sobre dados das fontes reais. O LLM r
 | D22d-rv | 20/05 | `1b98781` | RV bug-fix: filtro por Status_Requerimento + ticker via BRAPI search + colunas vivas no `/renda-variavel` |
 | D22e | 21/05 | `d084b8f` | Storage do pipeline de prospecto: SQLite + ORM (`ProspectoPDF`, `ProspectoExtracao`) + repos com dedup sha256 e upsert por modelo + CLI `init_db` |
 | D22f | 21/05 | `fdd93fc` | Discovery (3 vias: emissor / scraping CVM / fundos.cvm) + downloader streaming com dedup global + CLI `baixar_prospectos` com CSV de cobertura |
-| D22g | 21/05 | _pending_ | Pipeline de extração LLM completo: schemas Pydantic + pdf_extractor (pymupdf + fallback + seletor) + extraction_client (instructor+Groq 70B JSON-mode) + validador §4.4 + orquestrador idempotente. 31 testes novos. |
+| D22g | 21/05 | `74cd897` | Pipeline de extração LLM completo: schemas Pydantic + pdf_extractor (pymupdf + fallback + seletor) + extraction_client (instructor+Groq 70B JSON-mode) + validador §4.4 + orquestrador idempotente. 31 testes novos. |
 
 ---
 
