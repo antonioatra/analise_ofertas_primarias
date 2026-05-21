@@ -340,6 +340,9 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         </div>
       )}
 
+      {/* D22b — Estrutura da oferta vinda do R160 (lastro, garantias, devedores, rating, etc.) */}
+      <EstruturaR160 oferta={oferta} />
+
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '32px' }}>
         {/* Esquerda: Explicação */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
@@ -462,6 +465,68 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
           </div>
 
         </div>
+      </div>
+    </div>
+  );
+}
+
+// D22b — Estrutura da oferta (lastro/garantias/devedores/rating/destinação)
+// extraída do CSV R160 da CVM. Componente esconde sozinho quando todos os
+// campos vêm vazios; UI é puramente leitura, sem score derivado (fonte
+// declara confiança "alta" porque vem direto do filing).
+function EstruturaR160({ oferta }: { oferta: Oferta }) {
+  const linhas: { label: string; valor: string | null | undefined }[] = [
+    { label: 'Tipo de lastro', valor: oferta.tipo_lastro },
+    { label: 'Lastro (descrição)', valor: oferta.lastro_descricao },
+    { label: 'Garantias', valor: oferta.garantias },
+    { label: 'Devedores / coobrigados', valor: oferta.devedores },
+    { label: 'Destinação dos recursos', valor: oferta.destinacao_recursos },
+    { label: 'Agência de rating', valor: oferta.rating_agencia },
+    { label: 'Agente fiduciário', valor: oferta.agente_fiduciario },
+    { label: 'Custodiante', valor: oferta.custodiante },
+    { label: 'Escriturador', valor: oferta.escriturador },
+  ];
+  const preenchidas = linhas.filter((l) => !!l.valor);
+  if (preenchidas.length === 0) return null;
+
+  return (
+    <div style={{
+      background: 'var(--surface)', padding: '20px 24px', borderRadius: '12px',
+      border: '1px solid var(--border)', marginBottom: '32px',
+    }}>
+      <div className="flex items-center justify-between" style={{ marginBottom: '14px' }}>
+        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
+          ESTRUTURA DA OFERTA — CVM R160
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <SeloConfianca nivel="alta" />
+          <VerFonte
+            {...FONTES.CVM_R160}
+            descricao={`Campos estruturais do filing da oferta ${oferta.id} (R160 Anexo C).`}
+            confianca="alta"
+          />
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 16px', fontSize: '13px' }}>
+        {preenchidas.map((l) => (
+          <React.Fragment key={l.label}>
+            <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{l.label}</span>
+            <span style={{ color: 'var(--text)', lineHeight: 1.5 }}>{l.valor}</span>
+          </React.Fragment>
+        ))}
+        {oferta.site_emissor && (
+          <React.Fragment key="site_emissor">
+            <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Site do emissor</span>
+            <a
+              href={oferta.site_emissor.startsWith('http') ? oferta.site_emissor : `https://${oferta.site_emissor}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--primary-light)', wordBreak: 'break-all' }}
+            >
+              {oferta.site_emissor}
+            </a>
+          </React.Fragment>
+        )}
       </div>
     </div>
   );

@@ -204,13 +204,24 @@ def mapear(
         janela_inicio=janela_inicio,
         janela_fim=janela_fim,
         urgency_score=urgency,
-        lastro=None,                 # CVM não publica lastro detalhado
+        lastro=None,                 # CVM não publica lastro estruturado (devedor/setor/concentração)
         taxa_secundario=None,
         premio_bps=None,
         coordenadores=None,          # extração detalhada de sindicato em v1
         valor_minimo=1000.0,
         taxa_estimada=True,
-        prospecto_url=None,          # link do prospecto entra em v1 (parser do zip)
+        prospecto_url=None,          # URL canônica do prospecto entra em D22c
+        # D22b — Estrutura da oferta direto do R160 (fonte oficial).
+        tipo_lastro=cvm.tipo_lastro,
+        lastro_descricao=cvm.descricao_lastro,
+        garantias=cvm.descricao_garantias,
+        rating_agencia=cvm.avaliador_risco,
+        devedores=cvm.devedores_coobrigados,
+        destinacao_recursos=cvm.destinacao_recursos,
+        agente_fiduciario=cvm.agente_fiduciario,
+        custodiante=cvm.custodiante,
+        escriturador=cvm.escriturador,
+        site_emissor=cvm.endereco_emissor_url,
     )
 
 

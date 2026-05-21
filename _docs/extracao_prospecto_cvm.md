@@ -1,16 +1,21 @@
 # Pipeline de Extração de Prospecto CVM — Plano D22
 
-> ### ⚠ NOTA DE REVISÃO — 20/05/2026 (fim do dia, pós-spike D22a.1)
+> ### ⚠ NOTA DE REVISÃO 2 — 20/05/2026 (fim do dia, pós-D22b)
 >
-> Spike de cobertura IPE rodado (`scripts/spike_ipe_coverage.py`, relatório em [`spike_d22a_cobertura_ipe.md`](spike_d22a_cobertura_ipe.md)) deu **1%** (esperado ≥ 60%). R1 do §9 confirmado — IPE só cobre cias abertas, e R160 é dominado por SPVs/FII/FIDC.
+> D22b fechado (commit pendente): R160 enriquecido para RF (11 campos novos lidos, mapper propaga, Raio-X + Compare expostos, 5 testes novos, 281 verde). Mas a prioridade do plano mudou:
 >
-> **Pivot escolhido (Opção C):**
-> 1. **D22b (21-22/05)** — Enriquecer R160 com campos hoje não-lidos: `Tipo_lastro`, `Descricao_lastro`, `Descricao_garantias`, `Avaliador_Risco` (agência de rating), `Identificacao_devedores_coobrigados`, `Endereco_emissor_rede_mundial_computadores`, `Destinacao_recursos`, `Agente_fiduciario`, `Custodiante`, `Escriturador`. Preenchimento real 12-65% por campo. Mapper + UI + testes.
-> 2. **D22c (23/05)** — Conserto do conector IPE (`news/ipe.py` aponta pra `.csv`, CVM mudou pra `.zip` e silenciosamente retorna vazio) + estratégia de URL canônica do prospecto (`sistemas.cvm.gov.br/?ofertasdist`).
-> 3. **D22d-g (24-27/05)** — Scraping de `sistemas.cvm.gov.br/?ofertasdist` para discovery + download do prospecto. LLM extraction (taxa/indexador/prazo/ticket) conforme §3-5 abaixo. Storage SQLite e dependências (pymupdf/pdfplumber/instructor) só entram aqui.
-> 4. **D22h (28/05)** — Entrega final.
+> **Decisão do usuário 20/05**: extração de **dados de FII** vira fatia obrigatória do v0, com prazo até **23/05**. O caminho B do plano original (scraping `sistemas.cvm.gov.br/?ofertasdist` + LLM para taxa/indexador/prazo de RF) fica em fila **opcional** — entra só se sobrar tempo depois do FII.
 >
-> O resto do documento abaixo (§1-11) reflete o plano **original baseado em IPE** — mantido como histórico. As seções §4 (schema SQLite), §5 (Pydantic schemas), §6 (política de fallback) continuam aplicáveis ao caminho B (D22d+). A seção §2 (escopo "dentro do pipeline IPE") está parcialmente superada — o discovery agora vem do scraping CVM, não do IPE.
+> **Nova ordem**:
+> 1. **D22c-fii (21-23/05)** 🔴 — Extração de dados de FII (prioridade). Mínimo: espelhar enriquecimento R160 em `EmissaoFII` + mapper + UI + testes. Estendido (se der): scraping da página da oferta no `sistemas.cvm.gov.br/?ofertasdist` (IPE é 0% para FII) + LLM para taxa adm contratual / segmento / política de distribuição.
+> 2. **D22-opcionais (24-27/05)** — Pipeline de extração de prospecto RF (caminho B abaixo), apenas se D22c-fii fechar antes do prazo. Inclui conserto do `news/ipe.py` (.csv→.zip).
+> 3. **D22h (28/05)** — Entrega final.
+>
+> O resto deste documento (§1-11) é o plano **original baseado em IPE para RF** — mantido como referência caso o caminho opcional entre. As seções §4 (schema SQLite), §5 (Pydantic schemas), §6 (política de fallback) continuam aplicáveis ao caminho B se ele for executado.
+
+> ### Histórico — Nota 1, 20/05/2026 (pós-spike D22a.1)
+>
+> Spike de cobertura IPE rodado (`scripts/spike_ipe_coverage.py`, relatório em [`spike_d22a_cobertura_ipe.md`](spike_d22a_cobertura_ipe.md)) deu **1%** (esperado ≥ 60%). R1 do §9 confirmado — IPE só cobre cias abertas, e R160 é dominado por SPVs/FII/FIDC. Pivot original (Opção C) era: enriquecer R160 (D22b ✅) → consertar IPE (D22c) → pipeline prospecto (D22d-g). A nota 2 acima superpõe esse cronograma.
 
 ---
 

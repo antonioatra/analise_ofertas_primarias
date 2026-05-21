@@ -212,6 +212,21 @@ export interface Oferta {
   // e o Raio-X deve degradar a confiança final para "baixa".
   taxa_estimada?: boolean;
   prospecto_url?: string | null;
+
+  // D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
+  // Distinto de `lastro` (Lastro Decoder estruturado, mock-only): aqui é o
+  // texto livre do campo correspondente do CSV oficial. UI esconde quando
+  // todos null.
+  tipo_lastro?: string | null;
+  lastro_descricao?: string | null;
+  garantias?: string | null;
+  rating_agencia?: string | null;
+  devedores?: string | null;
+  destinacao_recursos?: string | null;
+  agente_fiduciario?: string | null;
+  custodiante?: string | null;
+  escriturador?: string | null;
+  site_emissor?: string | null;
 }
 
 // Catálogo restrito — foco BTG/XP + benchmark Itaú/Bradesco/Inter

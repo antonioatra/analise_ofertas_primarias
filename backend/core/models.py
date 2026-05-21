@@ -160,6 +160,21 @@ class OfertaCVM(BaseModel):
     gestor: str | None = None
     administrador: str | None = None
 
+    # D22b — Campos estruturais do R160 antes não-lidos (spike 20/05/2026).
+    # Preenchimento empírico vai de 12% (`descricao_garantias`) a 100%
+    # (`escriturador`); todos opcionais.
+    tipo_lastro: str | None = None                   # "Concentrado" | "Pulverizado" | ...
+    descricao_lastro: str | None = None              # texto livre do lastro
+    descricao_garantias: str | None = None           # texto livre das garantias
+    avaliador_risco: str | None = None               # agência de rating ("Fitch", "S&P", ...)
+    devedores_coobrigados: str | None = None         # nome(s) do devedor / coobrigado(s)
+    endereco_emissor_url: str | None = None          # site do emissor (RI)
+    destinacao_recursos: str | None = None           # texto livre do uso dos recursos
+    agente_fiduciario: str | None = None
+    custodiante: str | None = None
+    escriturador: str | None = None
+    grupo_coordenador: str | None = None             # "COORDENADOR PLENO" | "PARTICIPANTE ESPECIAL" | ...
+
 
 # ============================================================
 # Ofertas Primárias
@@ -333,6 +348,20 @@ class Oferta(BaseModel):
     taxa_estimada: bool = False
     # Link público para o prospecto na CVM (quando disponível).
     prospecto_url: str | None = None
+
+    # D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
+    # Distinta da taxa/indexador (esses ficam no prospecto). Preenchimento
+    # parcial; UI esconde o bloco quando todos None.
+    tipo_lastro: str | None = None
+    lastro_descricao: str | None = None
+    garantias: str | None = None
+    rating_agencia: str | None = None
+    devedores: str | None = None
+    destinacao_recursos: str | None = None
+    agente_fiduciario: str | None = None
+    custodiante: str | None = None
+    escriturador: str | None = None
+    site_emissor: str | None = None
 
 
 # ============================================================

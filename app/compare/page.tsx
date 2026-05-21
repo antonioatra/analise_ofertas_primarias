@@ -8,7 +8,7 @@ import { fetchCompare, fetchEmissaoFII, fetchOferta, fetchOfertaRV, isAbortError
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
 import { VerFonte } from '@/src/components/VerFonte';
-import { fonteDaUrl } from '@/src/lib/fontes';
+import { FONTES, fonteDaUrl } from '@/src/lib/fontes';
 import type { ComparacaoScore, EmissaoFII, Oferta, OfertaRV } from '@/src/data/mockData';
 
 type TipoCompare = 'rf' | 'rv' | 'fii_emissao';
@@ -97,6 +97,11 @@ function ComparePageContent() {
   const [comp, setComp] = useState<ComparacaoScore | null>(null);
   const [a, setA] = useState<CardData | null>(null);
   const [b, setB] = useState<CardData | null>(null);
+  // D22b — guardamos a Oferta crua dos dois lados (só RF) pra render
+  // o painel comparativo de estrutura (lastro/garantias/devedores) abaixo
+  // da tabela de critérios. Em RV e FII fica null e o painel não monta.
+  const [ofertaA, setOfertaA] = useState<Oferta | null>(null);
+  const [ofertaB, setOfertaB] = useState<Oferta | null>(null);
   const [erroFonte, setErroFonte] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
@@ -131,6 +136,8 @@ function ComparePageContent() {
           setComp(c);
           setA(toCard(oa, 'rf'));
           setB(toCard(ob, 'rf'));
+          setOfertaA(oa);
+          setOfertaB(ob);
         }
       } catch (err) {
         if (isAbortError(err)) return;
@@ -357,6 +364,9 @@ function ComparePageContent() {
         </table>
       </div>
 
+      {/* D22b — Estrutura comparada (CVM R160), só RF. Hidden quando ambos vazios. */}
+      {tipo === 'rf' && ofertaA && ofertaB && <EstruturaR160Comparada a={ofertaA} b={ofertaB} />}
+
       {/* Recomendações por perfil — só RF (RV/FII não geram) */}
       {comp.recomendacao_conservador && comp.recomendacao_arrojado && (
         <>
@@ -389,6 +399,62 @@ function ComparePageContent() {
             Raio-X de B <ChevronRight size={14} />
           </Link>
         )}
+      </div>
+    </div>
+  );
+}
+
+// D22b — Painel comparativo de estrutura A vs B (CVM R160). Não pontua,
+// só expõe lado a lado lastro/garantias/devedores/etc quando ao menos um
+// dos lados tem o campo preenchido. Esconde linhas em que ambos são null
+// e o bloco inteiro quando todas estão vazias.
+function EstruturaR160Comparada({ a, b }: { a: Oferta; b: Oferta }) {
+  const linhas: { label: string; a: string | null | undefined; b: string | null | undefined }[] = [
+    { label: 'Tipo de lastro', a: a.tipo_lastro, b: b.tipo_lastro },
+    { label: 'Lastro (descrição)', a: a.lastro_descricao, b: b.lastro_descricao },
+    { label: 'Garantias', a: a.garantias, b: b.garantias },
+    { label: 'Devedores / coobrigados', a: a.devedores, b: b.devedores },
+    { label: 'Destinação dos recursos', a: a.destinacao_recursos, b: b.destinacao_recursos },
+    { label: 'Agência de rating', a: a.rating_agencia, b: b.rating_agencia },
+    { label: 'Agente fiduciário', a: a.agente_fiduciario, b: b.agente_fiduciario },
+    { label: 'Custodiante', a: a.custodiante, b: b.custodiante },
+    { label: 'Escriturador', a: a.escriturador, b: b.escriturador },
+  ];
+  const visiveis = linhas.filter((l) => l.a || l.b);
+  if (visiveis.length === 0) return null;
+
+  return (
+    <div style={{ marginBottom: '32px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+        <h3 style={{ margin: 0 }}>Estrutura da oferta (CVM R160)</h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <SeloConfianca nivel="alta" compact />
+          <VerFonte
+            {...FONTES.CVM_R160}
+            descricao="Campos estruturais publicados no R160 (Anexo C). Texto livre — sem score, exposição comparativa."
+            confianca="alta"
+          />
+        </div>
+      </div>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', overflow: 'hidden' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ background: 'var(--surface-hover)' }}>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>CAMPO</th>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>A</th>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>B</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visiveis.map((l) => (
+              <tr key={l.label} style={{ borderTop: '1px solid var(--border)' }}>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', color: 'var(--text-muted)', fontSize: '13px', whiteSpace: 'nowrap' }}>{l.label}</td>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', fontSize: '13px', lineHeight: 1.5, color: l.a ? 'var(--text-primary)' : 'var(--text-muted)' }}>{l.a || '—'}</td>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', fontSize: '13px', lineHeight: 1.5, color: l.b ? 'var(--text-primary)' : 'var(--text-muted)' }}>{l.b || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

@@ -182,6 +182,14 @@ def _to_bool(s: object) -> bool:
     return str(s).strip().upper() in ("S", "SIM", "Y", "YES", "TRUE", "1")
 
 
+def _to_str(s: object) -> str | None:
+    """Normaliza valor do CSV para `str | None`, descartando NaN/vazio."""
+    if s is None or pd.isna(s):
+        return None
+    out = str(s).strip()
+    return out or None
+
+
 def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
     """Mapeia 1 linha do CSV CVM para `OfertaCVM`. Retorna None se inválida."""
     numero_req = row.get("Numero_Requerimento")
@@ -219,6 +227,18 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
         em_distribuicao=em_distrib,
         gestor=str(row.get("Gestor") or "").strip() or None,
         administrador=str(row.get("Administrador") or "").strip() or None,
+        # D22b — Campos estruturais do R160 (preenchimento 12–100%)
+        tipo_lastro=_to_str(row.get("Tipo_lastro")),
+        descricao_lastro=_to_str(row.get("Descricao_lastro")),
+        descricao_garantias=_to_str(row.get("Descricao_garantias")),
+        avaliador_risco=_to_str(row.get("Avaliador_Risco")),
+        devedores_coobrigados=_to_str(row.get("Identificacao_devedores_coobrigados")),
+        endereco_emissor_url=_to_str(row.get("Endereco_emissor_rede_mundial_computadores")),
+        destinacao_recursos=_to_str(row.get("Destinacao_recursos")),
+        agente_fiduciario=_to_str(row.get("Agente_fiduciario")),
+        custodiante=_to_str(row.get("Custodiante")),
+        escriturador=_to_str(row.get("Escriturador")),
+        grupo_coordenador=_to_str(row.get("Grupo_Coordenador")),
     )
 
 

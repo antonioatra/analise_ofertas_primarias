@@ -286,3 +286,67 @@ def test_mapear_lote_resultado_satisfaz_schema_oferta(snap: MacroSnapshotBCB):
         assert o.valor_minimo >= 0
         assert o.taxa_estimada is True
         assert o.id.startswith("CVM-")
+
+
+# ============================================================
+# D22b — Enriquecimento R160 (lastro, garantias, devedores, rating)
+# ============================================================
+
+
+def _cvm_enriquecido(**override) -> OfertaCVM:
+    """Helper: OfertaCVM com todos os campos D22b preenchidos (para regressão)."""
+    base = dict(
+        numero_requerimento="2026-D22B",
+        valor_mobiliario="Certificados de Recebíveis Imobiliários",
+        nome_emissor="LEVERAGE SECURITIZADORA",
+        nome_lider="BTG PACTUAL CCTVM S.A.",
+        tipo_oferta="PRIMARIA",
+        data_registro=date(2026, 5, 10),
+        data_encerramento=date(2026, 5, 25),
+        status="Em distribuição",
+        em_distribuicao=True,
+        tipo_lastro="Concentrado",
+        descricao_lastro="3ª emissão de debêntures simples da IZP Haddock.",
+        descricao_garantias="Alienação fiduciária de imóveis e cessão de recebíveis.",
+        avaliador_risco="Fitch Ratings",
+        devedores_coobrigados="IZP HADDOCK EMPREENDIMENTOS IMOBILIÁRIOS S.A.",
+        endereco_emissor_url="https://ri.leverage.com.br/",
+        destinacao_recursos="Aquisição de debêntures emitidas pela devedora.",
+        agente_fiduciario="OLIVEIRA TRUST DTVM",
+        custodiante="BANCO BRADESCO S.A.",
+        escriturador="ITAÚ CORRETORA",
+        grupo_coordenador="COORDENADOR PLENO",
+    )
+    base.update(override)
+    return OfertaCVM(**base)
+
+
+def test_mapear_propaga_campos_enriquecidos_r160(snap: MacroSnapshotBCB):
+    """D22b — mapper deve copiar os campos novos do R160 para `Oferta`."""
+    cvm = _cvm_enriquecido()
+    oferta = mapear(cvm, snap, hoje=date(2026, 5, 18))
+    assert oferta is not None
+    assert oferta.tipo_lastro == "Concentrado"
+    assert oferta.lastro_descricao and "IZP Haddock" in oferta.lastro_descricao
+    assert oferta.garantias and "Alienação fiduciária" in oferta.garantias
+    assert oferta.rating_agencia == "Fitch Ratings"
+    assert oferta.devedores and "IZP HADDOCK" in oferta.devedores
+    assert oferta.destinacao_recursos and "Aquisição" in oferta.destinacao_recursos
+    assert oferta.agente_fiduciario == "OLIVEIRA TRUST DTVM"
+    assert oferta.custodiante == "BANCO BRADESCO S.A."
+    assert oferta.escriturador == "ITAÚ CORRETORA"
+    assert oferta.site_emissor == "https://ri.leverage.com.br/"
+
+
+def test_mapear_campos_enriquecidos_sao_none_quando_csv_vazio(snap: MacroSnapshotBCB):
+    """Backward compat — ofertas sem os campos novos continuam mapeando, com None."""
+    cvm = _cvm(valor_mob="Debêntures")  # fixture original sem campos D22b
+    oferta = mapear(cvm, snap, hoje=date(2026, 5, 18))
+    assert oferta is not None
+    # Todos os campos D22b devem ficar None — não quebra o consumidor.
+    for campo in (
+        "tipo_lastro", "lastro_descricao", "garantias", "rating_agencia",
+        "devedores", "destinacao_recursos", "agente_fiduciario",
+        "custodiante", "escriturador", "site_emissor",
+    ):
+        assert getattr(oferta, campo) is None, f"{campo} deveria ser None quando o R160 não preenche"
