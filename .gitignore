@@ -71,5 +71,12 @@ backend/data/cache/
 chroma/
 .chroma/
 
+# Pipeline de prospecto (D22e — SQLite + PDFs locais)
+backend/data/case.db
+backend/data/case.db-journal
+backend/data/case.db-wal
+backend/data/case.db-shm
+backend/data/pdfs/
+
 # Claude Code local config
 .claude/

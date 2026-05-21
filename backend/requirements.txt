@@ -32,6 +32,11 @@ playwright==1.48.0
 python-bcb==0.3.1
 feedparser==6.0.12          # RSS notícias (Diferencial 5)
 
+# Pipeline prospecto (D22e — extração PDF + LLM estruturado)
+pymupdf>=1.24               # extração de texto born-digital
+pdfplumber>=0.11            # tabelas quando pymupdf não dá
+instructor>=1.6             # patch do client Groq com schemas Pydantic
+
 # Utilidades
 python-dotenv==1.0.1
 tenacity==9.0.0
