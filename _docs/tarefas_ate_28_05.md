@@ -1,17 +1,19 @@
 # Tarefas até 28/05/2026
 
-> **v5 — 20/05/2026** (fim de tarde, pós-D22c-fii): documento enxugado.
-> Tudo que foi entregue (D1 → D22c-fii) virou tabela compacta no §6.
-> Topo agora é só **próximos passos** até a entrega final em 28/05.
+> **v6 — 21/05/2026** (manhã, pós-D22f): D22e e D22f entregues; pipeline
+> de prospecto sai do papel — storage + descoberta + download funcionais,
+> falta D22g (extração LLM) e D22h (integração + UI).
 
 ---
 
-## 1. Status (20/05 — pós-D22c-fii)
+## 1. Status (21/05 — pós-D22f)
 
-- **308/308 testes verdes** · `tsc --noEmit` limpo · 7 telas funcionais.
+- **340/340 testes verdes** · `tsc --noEmit` limpo · 7 telas funcionais.
 - **Dados reais ao vivo** em todas as rotas-chave: CVM R160 (RF + RV + FII), BCB SGS, IBGE, BCB COPOM, Tesouro, BRAPI (cotação), ANBIMA (secundário).
 - **Política sem-mock** ativa: 503 com `fonte_indisponivel` quando fonte cai; mock só com `DEMO_MODE=1` (opt-in, com selo visível).
 - **Estrutura R160 exposta** em RF (D22b) e FII (D22c) no Raio-X, Compare e Screener.
+- **Storage de prospecto pronto** (D22e): SQLite + ORM + repos com dedup por sha256.
+- **Discovery + download funcionais** (D22f): 3 vias (emissor / scraping CVM / fundos.cvm) + downloader streaming com dedup global.
 
 ---
 
@@ -30,13 +32,21 @@ Resultado: 28/33 ofertas classificadas como Follow-on com ticker verificado. 5 f
 
 308 testes verdes (+21 do D22d) · `tsc --noEmit` limpo · cold cache 6–10s, warm 0.5s.
 
-### 2.2 Pipeline de extração de prospecto — **D22-extracao** 🔴 (opcional)
+### 2.2 Pipeline de extração de prospecto — **D22-extracao** 🟡 (em andamento)
 
 Plano detalhado em [`extracao_prospecto_cvm.md`](extracao_prospecto_cvm.md). Premissa pós-pivot D22a: IPE cobre só 1%; entrada agora é via scraping `sistemas.cvm.gov.br/?ofertasdist` + `endereco_emissor_url` (já exposto em D22b).
 
-Cabe no calendário **só se** o bug-fix RV fechar primeiro. Custo estimado: 3-5 dias (storage + downloader + extractor + integração + UI). Risco alto (cobertura de scraping, hallucination LLM).
-
 **Critério de aceitação:** ≥ 15 ofertas no Screener com `taxa_estimada=false` e selo "✔ Taxa do prospecto · pg N".
+
+Progresso por bloco:
+
+- **D22e — Storage** ✅ (21/05, commit `d084b8f`). SQLite + ORM declarativo (`ProspectoPDF` com `sha256 UNIQUE`, `ProspectoExtracao` com `UniqueConstraint(pdf_id, llm_model)`), CLI `python -m backend.data.init_db [--recreate]`, repos com upsert por `(pdf, modelo)` e `obter_por_numero_requerimento`. 10 testes em `:memory:`. Deps: `pymupdf>=1.24`, `pdfplumber>=0.11`, `instructor>=1.6` adicionadas.
+
+- **D22f — Discovery + Download** ✅ (21/05, commit `fdd93fc`). `prospecto_discovery.py` com 3 vias resilientes (`tentar_via_emissor` GET+BS4 com score positivo/negativo, `tentar_via_scraping_cvm` Playwright Firefox via fetcher injetável, `tentar_via_fundos_cvm` cadastro CVMWeb FII) + `descobrir()` com throttle 2s e ativação FII-aware. `pdf_downloader.py` faz streaming tenacity → tmp → sha256 → dedup global → move atômico para `backend/data/pdfs/<sha>.pdf`; rejeita arquivos < 50KB. CLI `scripts/baixar_prospectos.py --top --tipo --csv --skip-discovery` com CSV de cobertura e resumo por via. 22 testes (zero rede real — todos via monkeypatch). Smoke do CLI OK.
+
+- **D22g — Extração + LLM** 🔴 (próximo). `pdf_extractor.py` (pymupdf + selector de páginas-chave), `extraction_client.py` (instructor + Groq `llama-3.3-70b-versatile`), `prospecto_validador.py` (gate §4.4), `prospecto_pipeline.py` (orquestrador idempotente).
+
+- **D22h — Integração + UI + curadoria** 🔴. Wire em `cvm_to_oferta.mapear()`, novos campos `taxa_trecho`/`taxa_pagina` no `Oferta` + `mockData.ts`, selo "✔ prospecto" / "ⓘ estimada" no Screener, banner amarelo só quando `taxa_estimada=true`, batch curado de ≥15 extrações.
 
 ### 2.3 Polish residual — **D22-polish** 🟡 (P2, ½ dia se quiser)
 
@@ -116,7 +126,7 @@ Todos esses números vêm de `math_engine` sobre dados das fontes reais. O LLM r
 
 ---
 
-## 7. Histórico — referência (D1 → D22c-fii)
+## 7. Histórico — referência (D1 → D22f)
 
 | Bloco | Data | Commit | Entrega |
 |---|---|---|---|
@@ -144,6 +154,8 @@ Todos esses números vêm de `math_engine` sobre dados das fontes reais. O LLM r
 | D22b | 20/05 | `288766b` | R160 enriquecido (RF): 11 campos estruturais + bloco Estrutura no Raio-X/Compare |
 | D22c-fii | 20/05 | `cb0a80e` | R160 enriquecido (FII): 9 campos do slice FII + bloco Estrutura no Compare |
 | D22d-rv | 20/05 | `1b98781` | RV bug-fix: filtro por Status_Requerimento + ticker via BRAPI search + colunas vivas no `/renda-variavel` |
+| D22e | 21/05 | `d084b8f` | Storage do pipeline de prospecto: SQLite + ORM (`ProspectoPDF`, `ProspectoExtracao`) + repos com dedup sha256 e upsert por modelo + CLI `init_db` |
+| D22f | 21/05 | `fdd93fc` | Discovery (3 vias: emissor / scraping CVM / fundos.cvm) + downloader streaming com dedup global + CLI `baixar_prospectos` com CSV de cobertura |
 
 ---
 

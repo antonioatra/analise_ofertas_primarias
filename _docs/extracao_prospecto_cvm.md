@@ -233,22 +233,23 @@ Confiança decidida no salvar:
 
 Cada bloco é **½ a 1 dia**. Sequencial; cada um destrava o próximo.
 
-### D22e — Storage (½ dia) 🔴
-- [ ] Deps: adicionar `pymupdf>=1.24`, `pdfplumber>=0.11`, `instructor>=1.6`, `playwright>=1.45` em `backend/requirements.txt`. `pip install -r requirements.txt`.
-- [ ] `backend/data/database.py` — engine SQLAlchemy + Session factory.
-- [ ] `backend/data/models_db.py` — ORM `ProspectoPDF`, `ProspectoExtracao`.
-- [ ] `backend/data/init_db.py` — CLI: `python -m backend.data.init_db`.
-- [ ] `.gitignore` += `backend/data/case.db`, `backend/data/pdfs/`.
-- [ ] `backend/data/repos.py` — `RepoProspectoExtracao.obter_por_numero_requerimento`, `salvar`, `quarentenar`.
-- [ ] `backend/tests/test_storage.py` — DB in-memory, insert/lê, valida unique de sha256.
+### D22e — Storage (½ dia) ✅ (21/05, commit `d084b8f`)
+- [x] Deps: `pymupdf>=1.24`, `pdfplumber>=0.11`, `instructor>=1.6` adicionadas em `backend/requirements.txt`. Playwright já estava em 1.48.
+- [x] `backend/data/database.py` — `Base` declarativa + engine/sessionmaker singletons + context manager `sessao()`.
+- [x] `backend/data/models_db.py` — ORM `ProspectoPDF` (sha256 UNIQUE) e `ProspectoExtracao` (UniqueConstraint pdf+modelo, para coexistência de extrações com modelos diferentes).
+- [x] `backend/data/init_db.py` — CLI `python -m backend.data.init_db [--recreate]`.
+- [x] `.gitignore` += `backend/data/case.db` (+ journal/wal/shm) e `backend/data/pdfs/`.
+- [x] `backend/data/repos.py` — `RepoProspectoPDF.inserir_se_novo` (idempotente por sha) + `RepoProspectoExtracao.obter_por_numero_requerimento` / `salvar` (upsert por pdf+modelo) / `quarentenar`. Helpers `sha256_de_bytes/arquivo`.
+- [x] `backend/tests/test_storage.py` — 10 testes em `:memory:` cobrindo schema, UNIQUE sha256, idempotência, upsert, coexistência de modelos, quarentena, ordenação por mais recente.
 
-### D22f — Discovery + Download (1 dia) 🔴
-- [ ] `backend/ingestion/connectors/prospecto_discovery.py` — três vias: (1) `tentar_via_emissor(url)` simples GET + regex `\.pdf`; (2) `tentar_via_scraping_cvm(numero_requerimento)` com Playwright headless; (3) `tentar_via_fundos_cvm(cnpj)` para FII.
-- [ ] `backend/ingestion/connectors/pdf_downloader.py` — baixa URL → sha256 → `backend/data/pdfs/<sha>.pdf` → insere `prospecto_pdf`. Retry exponencial (tenacity, já em uso). Skip se hash já existe.
-- [ ] `scripts/baixar_prospectos.py --top 30 --tipo rf|fii` — pega top 30 ofertas em distribuição (por volume), tenta as 3 vias na ordem, loga CSV `(num_req, via, encontrado, baixado, erro)`.
-- [ ] **Meta dia**: relatório com cobertura por via. Se a soma < 60%, registrar como limitação e seguir com o que pegou.
+### D22f — Discovery + Download (1 dia) ✅ (21/05, commit `fdd93fc`)
+- [x] `backend/ingestion/connectors/prospecto_discovery.py` — 3 vias resilientes: (1) `tentar_via_emissor(url)` GET + BS4 com `_score_link_prospecto` (PDF + tokens prospecto, filtro negativo ata/assembleia/relatorio); (2) `tentar_via_scraping_cvm(num_req)` Playwright Firefox via fetcher injetável (default resolvido no body → permite monkeypatch sem binário do Playwright nos testes); (3) `tentar_via_fundos_cvm(cnpj)` cadastro CVMWeb FII com score ≥ 5 (PDF + token). Orquestrador `descobrir()` com throttle 2s e ativação fundos_cvm FII-aware.
+- [x] `backend/ingestion/connectors/pdf_downloader.py` — streaming httpx tenacity (3x retries) → arquivo tmp → sha256 → dedup via `RepoProspectoPDF.obter_por_sha256` → move atômico para `backend/data/pdfs/<sha>.pdf`. `DownloadFalhou` em rede ou arquivo < 50KB. Retorna `ResultadoDownload(pdf, novo, bytes_baixados)`.
+- [x] `scripts/baixar_prospectos.py --top --tipo {rf,fii,all} --csv --skip-discovery` — coleta top N por valor desc (com dedup por num_req), chama `descobrir()` + `baixar_pdf()` por oferta, escreve CSV (colunas: numero_requerimento, valor_mobiliario, emissor, cnpj, valor, endereco_emissor_url, via_vencedora, url_pdf, categoria, sha256, bytes, status, erro). Resumo por status + cobertura por via no stdout.
+- [x] 22 testes (`test_prospecto_discovery.py` 16 + `test_pdf_downloader.py` 6) com monkeypatch total — zero rede real. Smoke do CLI OK (`--skip-discovery`).
+- ⏸️ **Meta dia (cobertura por via real)**: pendente. Quando rodar com rede de verdade, gerar `_docs/d22f_cobertura_<tipo>.csv` e anotar % por via aqui.
 
-### D22g — Extração + LLM (1 dia) 🔴
+### D22g — Extração + LLM (1 dia) 🔴 (próximo)
 - [ ] `backend/core/pdf_extractor.py` — `extrair_texto(path) -> list[PaginaPDF]`. Pymupdf primário; pdfplumber só se `len(text) < 100`.
 - [ ] `backend/core/pdf_extractor.selecionar_paginas_termos(paginas)` — regex de termos-chave; reduz contexto de ~500pg para ~10pg.
 - [ ] `backend/ml/extraction_client.py` — `instructor.from_groq(client)` + função `extrair_termos_rf(texto)` e `extrair_termos_fii(texto)` com retry automático. Modelo via `GROQ_EXTRACTION_MODEL` (default `llama-3.3-70b-versatile`).
