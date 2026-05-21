@@ -68,29 +68,12 @@ ESCOPO_VALOR_MOBILIARIO_RV = {
     "Certificados de Depósito de Ações",
 }
 
-# Mapa CNPJ → ticker B3 para enriquecer ofertas RV via BRAPI.
-# Cobre ~30 dos maiores emissores brasileiros que têm distribuição secundária ativa.
-CNPJ_PARA_TICKER: dict[str, str] = {
-    "33.000.167/0001-01": "PETR4",  # Petrobras
-    "33.592.510/0001-54": "VALE3",  # Vale
-    "00.001.180/0001-26": "ELET3",  # Eletrobras
-    "60.872.504/0001-23": "ABEV3",  # Ambev
-    "16.404.287/0001-55": "SUZB3",  # Suzano
-    "08.902.291/0001-15": "CMIN3",  # CSN Mineração
-    "33.000.167/0001-01": "PETR4",
-    "76.535.764/0001-43": "JBS3",   # JBS
-    "07.526.557/0001-00": "MGLU3",  # Magazine Luiza
-    "47.508.411/0001-56": "WEGE3",  # WEG
-    "08.070.508/0001-78": "RAIZ4",  # Raízen
-    "06.047.087/0001-39": "RDOR3",  # Rede D'Or
-    "05.197.443/0001-38": "HAPV3",  # Hapvida
-    "60.746.948/0001-12": "BBDC4",  # Bradesco
-    "60.872.504/0001-23": "ITUB4",  # Itaú
-    "30.306.294/0001-45": "BBAS3",  # Banco do Brasil
-    "30.306.294/0001-45": "BBAS3",
-    "18.236.120/0001-58": "NUBR33",  # NuBank BDR
-    "53.113.791/0001-22": "RENT3",  # Localiza
-    "59.546.515/0001-10": "EQTL3",  # Equatorial
+# Status de Requerimento que indicam oferta ainda viva na CVM. Outros
+# (Encerrada, Caducada, Cancelada, ...) saem do filtro `apenas_em_distribuicao`.
+STATUS_RV_EM_DISTRIBUICAO = {
+    "Em distribuição",
+    "Em análise",
+    "Registro Concedido",
 }
 
 
@@ -400,7 +383,6 @@ def _row_to_oferta_rv(row: pd.Series) -> OfertaRV | None:
         return None
 
     cnpj = str(row.get("CNPJ_Emissor") or "").strip() or None
-    ticker = CNPJ_PARA_TICKER.get(cnpj or "")
 
     # Classifica tipo do valor mobiliário
     valor_mob_lower = valor_mob.lower()
@@ -411,33 +393,25 @@ def _row_to_oferta_rv(row: pd.Series) -> OfertaRV | None:
     else:
         tipo_vm = "Ações"
 
-    # Heurística IPO vs Follow-on: emissores em CNPJ_PARA_TICKER já estão listados
-    # (Follow-on); demais são pré-listagem (IPO). BDRs são "Listagem BDR".
-    if tipo_vm == "BDR":
-        tipo_oferta = "Listagem BDR"
-    elif ticker is not None:
-        tipo_oferta = "Follow-on"
-    else:
-        tipo_oferta = "IPO"
-
-    data_enc = _to_date(row.get("Data_Encerramento"))
-    data_inicio = _to_date(row.get("Data_Registro"))
-    em_distrib = data_enc is None or data_enc >= date.today()
+    # Classificação inicial. BDR é fixo; IPO vs Follow-on é resolvido depois
+    # pelo enriquecimento BRAPI (search por nome do emissor) — sem isso, a
+    # heurística estática viu AZUL/GOL/BANCO PINE como IPO.
+    tipo_oferta = "Listagem BDR" if tipo_vm == "BDR" else "IPO"
 
     return OfertaRV(
         id=f"RV-CVM-{numero_req}",
         emissor=nome_emissor,
         cnpj=cnpj,
-        ticker=ticker,
+        ticker=None,
         tipo_valor_mobiliario=tipo_vm,
         tipo_oferta=tipo_oferta,
         coordenador_lider=str(row.get("Nome_Lider") or "").strip() or None,
         numero_acoes_ofertadas=_to_float(row.get("Qtde_Total_Registrada")),
         valor_total_ofertado=_to_float(row.get("Valor_Total_Registrado")),
-        data_inicio=data_inicio,
-        data_fim=data_enc,
-        status=str(row.get("Status_Requerimento") or "").strip() or ("Em distribuição" if em_distrib else "Encerrada"),
-        listada=ticker is not None,
+        data_inicio=_to_date(row.get("Data_Registro")),
+        data_fim=_to_date(row.get("Data_Encerramento")),
+        status=str(row.get("Status_Requerimento") or "").strip() or "Em análise",
+        listada=False,
         fonte="cvm_real",
     )
 
@@ -450,9 +424,9 @@ def fetch_ofertas_rv_cvm(
 ) -> list[OfertaRV]:
     """Busca ofertas RV (IPO, Follow-on, BDR) do mesmo dataset CVM Resolução 160.
 
-    Reutiliza o cache do dataset principal. Para cada oferta com emissor
-    conhecido, mapeia ticker via `CNPJ_PARA_TICKER` (cotação BRAPI é feita
-    pelo endpoint, não aqui).
+    Reutiliza o cache do dataset principal. Classificação IPO×Follow-on e
+    resolução de ticker ficam para o enriquecimento BRAPI no endpoint — a
+    R160 não publica ticker.
     """
     try:
         if forcar_download:
@@ -469,7 +443,7 @@ def fetch_ofertas_rv_cvm(
             of = _row_to_oferta_rv(row)
             if of is None:
                 continue
-            if apenas_em_distribuicao and of.data_fim is not None and of.data_fim < date.today():
+            if apenas_em_distribuicao and of.status not in STATUS_RV_EM_DISTRIBUICAO:
                 continue
             ofertas.append(of)
             if len(ofertas) >= limit:

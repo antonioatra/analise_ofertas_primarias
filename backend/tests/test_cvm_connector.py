@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from backend.ingestion.connectors.cvm import _row_to_oferta
+from backend.ingestion.connectors.cvm import (
+    STATUS_RV_EM_DISTRIBUICAO,
+    _row_to_oferta,
+    _row_to_oferta_rv,
+)
 
 
 def _row(**override) -> pd.Series:
@@ -103,3 +107,70 @@ def test_row_to_oferta_contrato_antigo_preservado():
     assert of.titulo_sustentavel is True
     assert of.em_distribuicao is True  # encerramento futuro
     assert of.valor_total_registrado == 100_000_000.50
+
+
+# ============================================================
+# D22d-rv — Bug A + Bug B (parser RV)
+# ============================================================
+
+def _row_rv(**override) -> pd.Series:
+    base = {
+        "Numero_Requerimento": "2026-RV-001",
+        "Valor_Mobiliario": "Ações Ordinárias",
+        "Nome_Emissor": "AZUL S.A.",
+        "CNPJ_Emissor": "09.305.994/0001-29",
+        "Nome_Lider": "BTG PACTUAL",
+        "Tipo_Oferta": "PRIMARIA",
+        "Data_Registro": "2026-04-01",
+        "Data_Encerramento": "2025-12-31",  # passado — Bug A: não deve filtrar pelo data_fim
+        "Status_Requerimento": "Em distribuição",
+        "Qtde_Total_Registrada": "100000000",
+        "Valor_Total_Registrado": "500000000",
+    }
+    base.update(override)
+    return pd.Series(base)
+
+
+def test_rv_classifica_como_ipo_sem_tocar_brapi():
+    """Bug B: parser deixa ticker=None e tipo=IPO. Resolução vira no enriquecimento."""
+    of = _row_to_oferta_rv(_row_rv())
+    assert of is not None
+    assert of.ticker is None
+    assert of.tipo_oferta == "IPO"  # default; enriquecedor BRAPI promove se achar ticker
+    assert of.listada is False
+
+
+def test_rv_bdr_classificado_como_listagem_bdr():
+    of = _row_to_oferta_rv(_row_rv(Valor_Mobiliario="BDR", Nome_Emissor="APPLE INC BDR"))
+    assert of is not None
+    assert of.tipo_valor_mobiliario == "BDR"
+    assert of.tipo_oferta == "Listagem BDR"
+
+
+def test_rv_propaga_status_requerimento_direto():
+    """Bug A: status não é derivado de data_fim; vem direto do CSV."""
+    of = _row_to_oferta_rv(_row_rv(Status_Requerimento="Registro Concedido"))
+    assert of is not None
+    assert of.status == "Registro Concedido"
+
+
+def test_rv_status_em_distribuicao_inclui_3_estados():
+    """Bug A: filtro `apenas_em_distribuicao` deve aceitar os 3 status vivos."""
+    assert STATUS_RV_EM_DISTRIBUICAO == {
+        "Em distribuição",
+        "Em análise",
+        "Registro Concedido",
+    }
+
+
+def test_rv_propaga_valor_e_qtd_para_colunas_da_ui():
+    """Bug C: UI passa a mostrar valor_total_ofertado / numero_acoes_ofertadas."""
+    of = _row_to_oferta_rv(_row_rv(
+        Qtde_Total_Registrada="180000000",
+        Valor_Total_Registrado="513000000",
+    ))
+    assert of is not None
+    assert of.numero_acoes_ofertadas == 180_000_000
+    assert of.valor_total_ofertado == 513_000_000
+    assert of.coordenador_lider == "BTG PACTUAL"
+    assert of.data_inicio is not None

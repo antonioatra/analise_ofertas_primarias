@@ -12,7 +12,14 @@ const TIPOS: Array<'Todos' | 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR'> = 
   'Todos', 'IPO', 'Follow-on', 'Re-IPO', 'Listagem BDR',
 ];
 
-const STATUS_FILTROS = ['Todos', 'Em distribuição', 'Em análise (Bookbuilding)', 'Encerrada'];
+const STATUS_FILTROS = [
+  'Todos',
+  'Em distribuição',
+  'Em análise',
+  'Registro Concedido',
+  'Oferta Encerrada',
+  'Registro Caducado',
+];
 
 function fmtBRL(n: number | null, frac = 2): string {
   if (n == null) return '—';
@@ -31,6 +38,20 @@ function fmtMilhoes(n: number | null): string {
   return fmtBRL(n);
 }
 
+function fmtQtd(n: number | null): string {
+  if (n == null) return '—';
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)} bi`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} mi`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(0)} mil`;
+  return n.toLocaleString('pt-BR');
+}
+
+function fmtData(iso: string | null): string {
+  if (!iso) return '—';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return d && m && y ? `${d}/${m}/${y.slice(2)}` : iso;
+}
+
 export default function RendaVariavelPage() {
   const [ofertas, setOfertas] = useState<OfertaRV[]>([]);
   const [fonte, setFonte] = useState<'cvm_real' | 'mock' | 'mock_demo'>('cvm_real');
@@ -44,7 +65,10 @@ export default function RendaVariavelPage() {
     const ctrl = new AbortController();
     (async () => {
       try {
-        const real = await fetchOfertasRV({ limit: 50 }, ctrl.signal);
+        // CVM R160 tem ~33 ofertas RV, hoje dominadas por status histórico
+        // (Encerrada/Caducada). Buscamos o universo inteiro e deixamos o
+        // dropdown de Status filtrar — senão a página ficaria com 0–2 linhas.
+        const real = await fetchOfertasRV({ apenas_em_distribuicao: false, limit: 50 }, ctrl.signal);
         setOfertas(real.ofertas);
         setFonte(real.fonte);
       } catch (err) {
@@ -69,7 +93,8 @@ export default function RendaVariavelPage() {
     return true;
   });
 
-  const emDistribuicao = filtradas.filter((o) => o.status === 'Em distribuição').length;
+  const STATUS_ATIVOS = new Set(['Em distribuição', 'Em análise', 'Registro Concedido']);
+  const emDistribuicao = filtradas.filter((o) => STATUS_ATIVOS.has(o.status)).length;
   const totalOfertado = filtradas.reduce((acc, o) => acc + (o.valor_total_ofertado || 0), 0);
 
   return (
@@ -182,10 +207,10 @@ export default function RendaVariavelPage() {
               <th>Emissor</th>
               <th>Ticker</th>
               <th>Tipo</th>
-              <th>Faixa de Preço</th>
-              <th>Cotação Atual</th>
-              <th>Volume</th>
+              <th>Valor Ofertado</th>
+              <th>Qtd Ações</th>
               <th>Coordenador</th>
+              <th>Data Registro</th>
               <th>Status</th>
               <th></th>
             </tr>
@@ -195,7 +220,6 @@ export default function RendaVariavelPage() {
               <tr key={o.id}>
                 <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
                   {o.emissor}
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{o.setor || '—'}</div>
                 </td>
                 <td style={{ fontFamily: "'Space Grotesk'", fontWeight: 600 }}>
                   {o.ticker || <span style={{ color: 'var(--text-muted)' }}>pré-IPO</span>}
@@ -203,38 +227,10 @@ export default function RendaVariavelPage() {
                 <td>
                   <span style={tipoPill(o.tipo_oferta)}>{o.tipo_oferta}</span>
                 </td>
-                <td style={{ fontFamily: "'Space Grotesk'" }}>
-                  {o.preco_minimo != null && o.preco_maximo != null
-                    ? `${fmtBRL(o.preco_minimo)} – ${fmtBRL(o.preco_maximo)}`
-                    : '—'}
-                  {o.preco_definido && (
-                    <div style={{ fontSize: '11px', color: 'var(--success)' }}>
-                      Bookbuilding: {fmtBRL(o.preco_definido)}
-                    </div>
-                  )}
-                </td>
-                <td style={{ fontFamily: "'Space Grotesk'" }}>
-                  {o.cotacao_atual != null ? (
-                    <>
-                      {fmtBRL(o.cotacao_atual)}
-                      {o.delta_24h_pct != null && (
-                        <span
-                          style={{
-                            marginLeft: '8px',
-                            fontSize: '11px',
-                            color: o.delta_24h_pct >= 0 ? 'var(--success)' : 'var(--danger)',
-                          }}
-                        >
-                          {o.delta_24h_pct >= 0 ? '+' : ''}{o.delta_24h_pct.toFixed(2)}%
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span style={{ color: 'var(--text-muted)' }}>—</span>
-                  )}
-                </td>
-                <td style={{ fontSize: '12px' }}>{fmtMilhoes(o.volume_dia)}</td>
+                <td style={{ fontFamily: "'Space Grotesk'" }}>{fmtMilhoes(o.valor_total_ofertado)}</td>
+                <td style={{ fontFamily: "'Space Grotesk'", fontSize: '12px' }}>{fmtQtd(o.numero_acoes_ofertadas)}</td>
                 <td style={{ fontSize: '12px' }}>{o.coordenador_lider || '—'}</td>
+                <td style={{ fontSize: '12px', fontFamily: "'Space Grotesk'" }}>{fmtData(o.data_inicio)}</td>
                 <td>
                   <span style={statusPill(o.status)}>{o.status}</span>
                 </td>
@@ -308,7 +304,7 @@ function tipoPill(tipo: string): React.CSSProperties {
 }
 
 function statusPill(status: string): React.CSSProperties {
-  const isAtivo = status === 'Em distribuição';
+  const isAtivo = status === 'Em distribuição' || status === 'Registro Concedido';
   const isBook = status.includes('Bookbuilding') || status.includes('análise');
   const bg = isAtivo
     ? 'rgba(78, 222, 163, 0.12)'

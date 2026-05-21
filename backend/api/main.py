@@ -5,6 +5,7 @@ v0: serve do mock_data; conectores reais entram em v1.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -73,7 +74,11 @@ from backend.ingestion.connectors.cvm_fii import InfoMensalFII, fetch_informe_me
 from backend.ingestion.connectors.secundario import fetch_secundario
 from backend.ingestion.connectors.tesouro import fetch_titulos_tesouro
 from backend.ingestion.macro.bcb import fetch_macro_snapshot
-from backend.ingestion.macro.brapi import fetch_cotacoes_acoes, fetch_ibovespa
+from backend.ingestion.macro.brapi import (
+    fetch_cotacoes_acoes,
+    fetch_ibovespa,
+    search_ticker_by_name,
+)
 from backend.ingestion.macro.brapi import to_termometro_overrides as ibov_overrides
 from backend.ingestion.macro.calendar import fetch_eventos_proximos
 from backend.ingestion.news.collector import fetch_noticias, fontes_disponiveis
@@ -716,12 +721,51 @@ class OfertasRVResponse(BaseModel):
     fonte: Literal["cvm_real", "mock_demo"]
 
 
+def _resolver_tickers_via_search(ofertas: list[OfertaRV]) -> list[OfertaRV]:
+    """Bug B (D22d-rv): resolve ticker por nome do emissor via BRAPI search.
+
+    Sem isto, AZUL/GOL/BANCO PINE caem em IPO (heurística estática antiga).
+    Quando search devolve ticker, vira Follow-on; quando não, segue IPO
+    (caso legítimo de pré-listagem). BDR/UNIT mantêm a classificação inicial.
+
+    Buscas vão em paralelo (até 8 workers) — sem isto a primeira carga seria
+    33 chamadas BRAPI em sequência. Cache TTL 6h amortiza dali em diante.
+    """
+    alvos = [
+        (i, o) for i, o in enumerate(ofertas)
+        if o.ticker is None and o.tipo_oferta != "Listagem BDR"
+    ]
+    if not alvos:
+        return ofertas
+
+    tickers: dict[int, str | None] = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futuros = {pool.submit(search_ticker_by_name, o.emissor): i for i, o in alvos}
+        for fut in as_completed(futuros):
+            tickers[futuros[fut]] = fut.result()
+
+    resolvidas: list[OfertaRV] = []
+    for i, o in enumerate(ofertas):
+        t = tickers.get(i)
+        if t is None:
+            resolvidas.append(o)
+        else:
+            resolvidas.append(o.model_copy(update={
+                "ticker": t,
+                "tipo_oferta": "Follow-on",
+                "listada": True,
+            }))
+    return resolvidas
+
+
 def _enriquecer_com_brapi(ofertas: list[OfertaRV]) -> list[OfertaRV]:
-    """Para ofertas com ticker conhecido, busca cotação atual via BRAPI.
+    """Resolve ticker via search + busca cotação atual via BRAPI.
 
     BRAPI é fonte de **benchmark/cotação** apenas — não regulatório.
-    Tier free 250 req/dia + cache TTL 5min protege o limite.
+    Tier free 250 req/dia + cache TTL 5min (cotação) / 6h (search) protege o limite.
     """
+    ofertas = _resolver_tickers_via_search(ofertas)
+
     tickers = [o.ticker for o in ofertas if o.ticker]
     if not tickers:
         return ofertas
@@ -787,7 +831,9 @@ def get_ofertas_rv(
     if tipo:
         ofertas = [o for o in ofertas if o.tipo_oferta == tipo]
 
-    ofertas = _enriquecer_com_brapi(ofertas)
+    # Listagem só precisa resolver ticker (para classificar IPO×Follow-on).
+    # Cotação é cara e sequencial — fica reservada para o Raio-X individual.
+    ofertas = _resolver_tickers_via_search(ofertas)
     return OfertasRVResponse(ofertas=ofertas[:limit], total=len(ofertas), fonte=fonte)
 
 

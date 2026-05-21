@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import unicodedata
 from dataclasses import dataclass
 from time import time
 
@@ -26,9 +28,12 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 logger = logging.getLogger(__name__)
 
 BRAPI_BASE_URL = "https://brapi.dev/api/quote"
+BRAPI_LIST_URL = "https://brapi.dev/api/quote/list"
 TICKER_IBOV = "^BVSP"
 TIMEOUT = 8.0
+SEARCH_TIMEOUT = 4.0           # search é best-effort; falha → oferta segue IPO
 TTL_SEGUNDOS = 5 * 60
+TTL_SEARCH_SEGUNDOS = 6 * 60 * 60  # nomes de emissor são estáveis
 
 
 @dataclass(frozen=True)
@@ -69,7 +74,7 @@ def _token_param() -> dict[str, str]:
     retry=retry_if_exception_type((httpx.HTTPError, httpx.TimeoutException)),
     stop=stop_after_attempt(2),
     wait=wait_exponential(multiplier=0.5, min=1, max=3),
-    reraise=False,
+    reraise=True,
 )
 def _fetch_quotes(tickers: str) -> dict | None:
     """GET /api/quote/{tickers} com retry; devolve payload JSON ou None."""
@@ -173,6 +178,142 @@ def _fetch_acao_individual(ticker: str) -> CotacaoAcao | None:
     )
     _CACHE[cache_key] = (agora, cot)
     return cot
+
+
+# ============================================================
+# Busca de ticker por nome do emissor (D22d-rv Bug B)
+# ============================================================
+
+_SUFIXOS_JURIDICOS = {
+    "LTDA", "ME", "EIRELI", "EPP",
+    "COMPANHIA", "CIA", "PARTICIPACOES", "HOLDING", "GROUP", "GRUPO",
+}
+# Variantes de "Sociedade Anônima" removidas como bloco (não viram tokens)
+_RE_SA = re.compile(r"\bS\s*[./]?\s*A\b\.?", re.IGNORECASE)
+
+
+def _normalizar_nome(nome: str) -> str:
+    """'GOL LINHAS AÉREAS S.A.' → 'GOL LINHAS AEREAS'."""
+    if not nome:
+        return ""
+    nfkd = unicodedata.normalize("NFKD", nome)
+    sem_acento = "".join(c for c in nfkd if not unicodedata.combining(c))
+    sem_sa = _RE_SA.sub(" ", sem_acento)
+    limpo = re.sub(r"[^A-Z0-9 ]+", " ", sem_sa.upper())
+    palavras = [p for p in limpo.split() if p and p not in _SUFIXOS_JURIDICOS]
+    return " ".join(palavras)
+
+
+def _ranque_ticker(stocks: list[dict]) -> str | None:
+    """Escolhe melhor ticker: ON (3) > UNIT (11) > PN (4) > BDR (33/34) > outros."""
+    if not stocks:
+        return None
+    def prioridade(s: dict) -> int:
+        sym = str(s.get("stock") or "")
+        if sym.endswith("3") and not sym.endswith(("33", "13", "23")):
+            return 0
+        if sym.endswith("11"):
+            return 1
+        if sym.endswith("4"):
+            return 2
+        if sym.endswith(("33", "34", "35")):
+            return 3
+        return 4
+    melhor = min(stocks, key=prioridade)
+    sym = str(melhor.get("stock") or "")
+    return sym or None
+
+
+_STOP_WORDS = {"E", "DE", "DA", "DO", "DAS", "DOS", "EM", "PARA"}
+
+
+def _filtrar_por_match_de_nome(stocks: list[dict], emissor_tokens: set[str]) -> list[dict]:
+    """Anti-falso-positivo: search ?GOL devolve GOLD11/ETFs cujo nome não bate com
+    o emissor. Mantém só stocks com >=1 token significativo em comum com o
+    emissor (stop-words ignoradas pra não dar match espúrio só por 'E')."""
+    distintivos = emissor_tokens - _STOP_WORDS
+    if not distintivos:
+        return []
+    aprovados: list[dict] = []
+    for s in stocks:
+        nome_tokens = set(_normalizar_nome(str(s.get("name") or "")).split()) - _STOP_WORDS
+        if nome_tokens & distintivos:
+            aprovados.append(s)
+    return aprovados
+
+
+def _buscar_brapi_stocks(termo: str) -> list[dict] | None:
+    """1 round-trip BRAPI ``/quote/list?search=termo``, com cache TTL 6h.
+
+    Devolve a lista crua de stocks (sem filtrar por match de nome) ou ``None``
+    em falha de rede / status >= 400. Lista vazia (BRAPI sem hits) é cacheada
+    como ``[]`` — diferente de ``None`` que sinaliza erro.
+    """
+    cache_key = f"search:{termo}"
+    agora = time()
+    cached = _CACHE.get(cache_key)
+    if cached and (agora - cached[0]) < TTL_SEARCH_SEGUNDOS:
+        return cached[1]  # type: ignore[return-value]
+
+    try:
+        params: dict[str, object] = {"search": termo, "limit": 5, **_token_param()}
+        r = httpx.get(BRAPI_LIST_URL, params=params, timeout=SEARCH_TIMEOUT, follow_redirects=True)
+        if r.status_code in (401, 403, 429):
+            logger.warning("BRAPI search %s rejeitado (%s)", termo, r.status_code)
+            _CACHE[cache_key] = (agora, None)
+            return None
+        if r.status_code >= 400:
+            _CACHE[cache_key] = (agora, None)
+            return None
+        payload = r.json()
+        stocks = payload.get("stocks") or []
+        _CACHE[cache_key] = (agora, stocks)
+        return stocks
+    except (httpx.HTTPError, httpx.TimeoutException, ValueError, KeyError) as exc:
+        logger.warning("BRAPI search %s falhou (%s)", termo, exc)
+        _CACHE[cache_key] = (agora, None)
+        return None
+
+
+def search_ticker_by_name(nome_emissor: str) -> str | None:
+    """Busca ticker B3 pelo nome do emissor via BRAPI ``/quote/list?search=``.
+
+    Cascade: tenta nome completo normalizado → primeiras 2 palavras → 1ª
+    palavra. Empíricamente, CVM publica o nome jurídico ("GOL LINHAS AEREAS
+    INTELIGENTES") enquanto BRAPI indexa o short name ("GOL LINHAS AEREAS PN"),
+    então a busca por substring falha sem o fallback.
+
+    Anti-falso-positivo: BRAPI ?search=GOL devolve GOLD11/AURO11 (ETFs de
+    ouro). ``_filtrar_por_match_de_nome`` exige que o ``name`` do stock
+    compartilhe tokens significativos com o emissor antes de aceitar o match.
+
+    Cache TTL 6h por termo amortiza o limite de 250 req/dia do tier free.
+    """
+    nome_norm = _normalizar_nome(nome_emissor)
+    if not nome_norm:
+        return None
+    emissor_tokens = set(nome_norm.split())
+
+    palavras = nome_norm.split()
+    candidatos: list[str] = [nome_norm]
+    if len(palavras) > 2:
+        candidatos.append(" ".join(palavras[:2]))
+    if len(palavras) > 1:
+        candidatos.append(palavras[0])
+
+    visto: set[str] = set()
+    for termo in candidatos:
+        if termo in visto:
+            continue
+        visto.add(termo)
+        stocks = _buscar_brapi_stocks(termo)
+        if not stocks:
+            continue
+        aprovados = _filtrar_por_match_de_nome(stocks, emissor_tokens)
+        ticker = _ranque_ticker(aprovados)
+        if ticker:
+            return ticker
+    return None
 
 
 def fetch_cotacoes_acoes(tickers: list[str]) -> dict[str, CotacaoAcao]:
