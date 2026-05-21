@@ -143,7 +143,7 @@ Todos esses números vêm de `math_engine` sobre dados das fontes reais. O LLM r
 | D22a | 20/05 | `f64a77e` | Spike cobertura IPE (1%) + pivot para enriquecer R160 |
 | D22b | 20/05 | `288766b` | R160 enriquecido (RF): 11 campos estruturais + bloco Estrutura no Raio-X/Compare |
 | D22c-fii | 20/05 | `cb0a80e` | R160 enriquecido (FII): 9 campos do slice FII + bloco Estrutura no Compare |
-| D22d-rv | 20/05 | _pendente_ | RV bug-fix: filtro por Status_Requerimento + ticker via BRAPI search + colunas vivas no `/renda-variavel` |
+| D22d-rv | 20/05 | `1b98781` | RV bug-fix: filtro por Status_Requerimento + ticker via BRAPI search + colunas vivas no `/renda-variavel` |
 
 ---
 
