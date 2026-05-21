@@ -1,19 +1,20 @@
 # Tarefas até 28/05/2026
 
-> **v6 — 21/05/2026** (manhã, pós-D22f): D22e e D22f entregues; pipeline
-> de prospecto sai do papel — storage + descoberta + download funcionais,
-> falta D22g (extração LLM) e D22h (integração + UI).
+> **v7 — 21/05/2026** (tarde, pós-D22g): pipeline de prospecto completo no
+> backend — storage + descoberta + download + extração LLM funcionais.
+> Falta apenas D22h (integração no mapper + UI + curadoria).
 
 ---
 
-## 1. Status (21/05 — pós-D22f)
+## 1. Status (21/05 — pós-D22g)
 
-- **340/340 testes verdes** · `tsc --noEmit` limpo · 7 telas funcionais.
+- **371/371 testes verdes** · `tsc --noEmit` limpo · 7 telas funcionais.
 - **Dados reais ao vivo** em todas as rotas-chave: CVM R160 (RF + RV + FII), BCB SGS, IBGE, BCB COPOM, Tesouro, BRAPI (cotação), ANBIMA (secundário).
 - **Política sem-mock** ativa: 503 com `fonte_indisponivel` quando fonte cai; mock só com `DEMO_MODE=1` (opt-in, com selo visível).
 - **Estrutura R160 exposta** em RF (D22b) e FII (D22c) no Raio-X, Compare e Screener.
 - **Storage de prospecto pronto** (D22e): SQLite + ORM + repos com dedup por sha256.
 - **Discovery + download funcionais** (D22f): 3 vias (emissor / scraping CVM / fundos.cvm) + downloader streaming com dedup global.
+- **Extração LLM + validador + pipeline prontos** (D22g): schemas Pydantic, pdf_extractor (pymupdf + fallback pdfplumber + seletor de páginas-chave), instructor+Groq `llama-3.3-70b-versatile`, validador §4.4, orquestrador idempotente. Falta wire em `cvm_to_oferta.mapear()`.
 
 ---
 
@@ -44,9 +45,9 @@ Progresso por bloco:
 
 - **D22f — Discovery + Download** ✅ (21/05, commit `fdd93fc`). `prospecto_discovery.py` com 3 vias resilientes (`tentar_via_emissor` GET+BS4 com score positivo/negativo, `tentar_via_scraping_cvm` Playwright Firefox via fetcher injetável, `tentar_via_fundos_cvm` cadastro CVMWeb FII) + `descobrir()` com throttle 2s e ativação FII-aware. `pdf_downloader.py` faz streaming tenacity → tmp → sha256 → dedup global → move atômico para `backend/data/pdfs/<sha>.pdf`; rejeita arquivos < 50KB. CLI `scripts/baixar_prospectos.py --top --tipo --csv --skip-discovery` com CSV de cobertura e resumo por via. 22 testes (zero rede real — todos via monkeypatch). Smoke do CLI OK.
 
-- **D22g — Extração + LLM** 🔴 (próximo). `pdf_extractor.py` (pymupdf + selector de páginas-chave), `extraction_client.py` (instructor + Groq `llama-3.3-70b-versatile`), `prospecto_validador.py` (gate §4.4), `prospecto_pipeline.py` (orquestrador idempotente).
+- **D22g — Extração + LLM** ✅ (21/05). `prospecto_schemas.py` (`TermosOfertaRF`/`TermosEmissaoFII` Pydantic), `pdf_extractor.py` (pymupdf + fallback pdfplumber + seletor de páginas-chave por regex), `extraction_client.py` (instructor + Groq `llama-3.3-70b-versatile`, JSON mode, T=0.0), `prospecto_validador.py` (gate §4.4 — ranges, mutex spread/%CDI, coerência indexador↔campo), `prospecto_pipeline.py` (orquestrador idempotente por (pdf_id, modelo); 5 caminhos OK/DESCARTADA/QUARENTENA/FALHA/PULADA). 31 testes novos via monkeypatch puro (zero LLM real).
 
-- **D22h — Integração + UI + curadoria** 🔴. Wire em `cvm_to_oferta.mapear()`, novos campos `taxa_trecho`/`taxa_pagina` no `Oferta` + `mockData.ts`, selo "✔ prospecto" / "ⓘ estimada" no Screener, banner amarelo só quando `taxa_estimada=true`, batch curado de ≥15 extrações.
+- **D22h — Integração + UI + curadoria** 🔴 (próximo). Wire em `cvm_to_oferta.mapear()`, novos campos `taxa_trecho`/`taxa_pagina` no `Oferta` + `mockData.ts`, selo "✔ prospecto" / "ⓘ estimada" no Screener, banner amarelo só quando `taxa_estimada=true`, batch curado de ≥15 extrações via `scripts/extrair_batch.py`.
 
 ### 2.3 Polish residual — **D22-polish** 🟡 (P2, ½ dia se quiser)
 
@@ -156,6 +157,7 @@ Todos esses números vêm de `math_engine` sobre dados das fontes reais. O LLM r
 | D22d-rv | 20/05 | `1b98781` | RV bug-fix: filtro por Status_Requerimento + ticker via BRAPI search + colunas vivas no `/renda-variavel` |
 | D22e | 21/05 | `d084b8f` | Storage do pipeline de prospecto: SQLite + ORM (`ProspectoPDF`, `ProspectoExtracao`) + repos com dedup sha256 e upsert por modelo + CLI `init_db` |
 | D22f | 21/05 | `fdd93fc` | Discovery (3 vias: emissor / scraping CVM / fundos.cvm) + downloader streaming com dedup global + CLI `baixar_prospectos` com CSV de cobertura |
+| D22g | 21/05 | _pending_ | Pipeline de extração LLM completo: schemas Pydantic + pdf_extractor (pymupdf + fallback + seletor) + extraction_client (instructor+Groq 70B JSON-mode) + validador §4.4 + orquestrador idempotente. 31 testes novos. |
 
 ---
 

@@ -249,13 +249,14 @@ Cada bloco é **½ a 1 dia**. Sequencial; cada um destrava o próximo.
 - [x] 22 testes (`test_prospecto_discovery.py` 16 + `test_pdf_downloader.py` 6) com monkeypatch total — zero rede real. Smoke do CLI OK (`--skip-discovery`).
 - ⏸️ **Meta dia (cobertura por via real)**: pendente. Quando rodar com rede de verdade, gerar `_docs/d22f_cobertura_<tipo>.csv` e anotar % por via aqui.
 
-### D22g — Extração + LLM (1 dia) 🔴 (próximo)
-- [ ] `backend/core/pdf_extractor.py` — `extrair_texto(path) -> list[PaginaPDF]`. Pymupdf primário; pdfplumber só se `len(text) < 100`.
-- [ ] `backend/core/pdf_extractor.selecionar_paginas_termos(paginas)` — regex de termos-chave; reduz contexto de ~500pg para ~10pg.
-- [ ] `backend/ml/extraction_client.py` — `instructor.from_groq(client)` + função `extrair_termos_rf(texto)` e `extrair_termos_fii(texto)` com retry automático. Modelo via `GROQ_EXTRACTION_MODEL` (default `llama-3.3-70b-versatile`).
-- [ ] `backend/core/prospecto_validador.py` — `validar(termos, tipo) -> ValidationResult`. Checks de §4.4.
-- [ ] `backend/core/prospecto_pipeline.py` — `processar_oferta(num_req) -> ProspectoExtracao | None`. Idempotente; skip se já existe `status=OK`.
-- [ ] Fixture: 1 PDF real em `backend/tests/fixtures/prospecto_exemplo.pdf` + 1 teste de smoke E2E.
+### D22g — Extração + LLM (1 dia) ✅ (21/05)
+- [x] `backend/core/prospecto_schemas.py` — `TermosOfertaRF` + `TermosEmissaoFII` Pydantic com `Literal["CDI","IPCA+","Prefixado"]`, todos campos opcionais (`None` quando não consta no PDF), citação (`pagina_da_taxa`/`trecho_da_taxa`) embutida.
+- [x] `backend/core/pdf_extractor.py` — `extrair_texto(path) -> list[PaginaPDF]` pymupdf primário, pdfplumber fallback quando total<100 chars. `selecionar_paginas_termos(paginas, tipo)` com regex de termos por tipo (TERMOS_RF / TERMOS_FII), top-12 em ordem natural. `montar_texto_para_llm` serializa com cabeçalho `=== Página N ===` para o LLM referenciar a página.
+- [x] `backend/ml/extraction_client.py` — `instructor.from_groq(_get_client(), mode=Mode.JSON)` cacheado por processo; `extrair_termos_rf` / `extrair_termos_fii` com `temperature=0.0`, `max_retries=2`, propagação de `LLMUnavailable`. System prompts firmam regras anti-hallucination (null vs inferir; spread_pp vs percentual_cdi; trecho exato).
+- [x] `backend/core/prospecto_validador.py` — `validar(termos, tipo) -> ValidationResult` com ranges (spread `[-2, 15]`, %CDI `[50, 200]`, prefix `[4, 25]`, prazo `[6, 360]`, taxa adm FII `[0.1, 5]`), mutex spread_pp/percentual_cdi, coerência indexador↔campo. `.decisao` ∈ {OK, DESCARTAR, QUARENTENA} e `.confidence(tem_trecho)` ∈ {alta, media, baixa}.
+- [x] `backend/core/prospecto_pipeline.py` — `processar_oferta(cvm, pdf, session, *, tipo=None, modelo=None, forcar=False) -> ResumoPipeline`. Idempotente por (pdf_id, modelo); cinco caminhos: OK (DB OK), DESCARTADA (1 erro, nada gravado), QUARENTENA (2+ erros, gravada para auditoria), FALHA (LLM cai ou PDF ilegível, gravada para retry com outro modelo), PULADA (já tinha OK). Inferência de tipo via `valor_mobiliario`; achatamento dos termos Pydantic→colunas TEXT/REAL inclui `taxa` + `unidade` resolvidas a partir de spread_pp/percentual_cdi/taxa_prefixada_pct.
+- [x] Testes: 14 do validador (cobre matriz §4.4: OK alta/media, DESCARTAR, QUARENTENA, FII feliz/sem termos/range) + 6 do extractor (seletor RF/FII, in-branco, ordem, top) + 11 do pipeline (OK RF/FII, DESCARTADA, QUARENTENA, FALHA LLM/PDF/sem-páginas, PULADA, forçar re-extração, inferência FII). Todos via monkeypatch — zero LLM real, zero binário PDF real.
+- ⏸️ Fixture de PDF real (`backend/tests/fixtures/prospecto_exemplo.pdf`) + smoke E2E: pendente. Quando rodar `scripts/extrair_batch.py` (D22h) com um prospecto cacheado, anotar latência + cobertura aqui.
 
 ### D22h — Integração + UI + curadoria (1 dia) 🔴
 - [ ] `core/cvm_to_oferta._oferta_de_extracao(cvm, ext, snap, hoje)` — monta Oferta com taxa real, calcula unidade, `taxa_estimada=False`, `prospecto_url=ext.prospecto_pdf.url_origem`.
