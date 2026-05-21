@@ -162,7 +162,8 @@ class OfertaCVM(BaseModel):
 
     # D22b — Campos estruturais do R160 antes não-lidos (spike 20/05/2026).
     # Preenchimento empírico vai de 12% (`descricao_garantias`) a 100%
-    # (`escriturador`); todos opcionais.
+    # (`escriturador`); todos opcionais. Em FII estes ficam 0% (são campos
+    # de instrumento de dívida); ver bloco D22c logo abaixo.
     tipo_lastro: str | None = None                   # "Concentrado" | "Pulverizado" | ...
     descricao_lastro: str | None = None              # texto livre do lastro
     descricao_garantias: str | None = None           # texto livre das garantias
@@ -174,6 +175,14 @@ class OfertaCVM(BaseModel):
     custodiante: str | None = None
     escriturador: str | None = None
     grupo_coordenador: str | None = None             # "COORDENADOR PLENO" | "PARTICIPANTE ESPECIAL" | ...
+
+    # D22c — Campos do R160 com boa cobertura tanto em RF quanto FII
+    # (spike 20/05/2026 — slice FII: 97–100%; também válidos em RF).
+    mercado_negociacao: str | None = None            # "Balcão Organizado" | "Bolsa" | ...
+    regime_distribuicao: str | None = None           # "Melhores Esforços" | "Garantia Firme"
+    bookbuilding: bool = False                       # CSV: "S" | "N"
+    tipo_requerimento: str | None = None             # rito ("OPD Aut Profissional - sem bookbuilding", ...)
+    numero_emissao_csv: int | None = None            # campo `Emissao` do CSV (55% em FII; prioridade sobre regex)
 
 
 # ============================================================
@@ -474,6 +483,25 @@ class EmissaoFII(BaseModel):
     status: str = "Em distribuição"
 
     fonte: Literal["cvm_real", "curado", "mock"] = "mock"
+
+    # D22c — Estrutura da emissão vinda do R160 (slice FII, spike 20/05/2026).
+    # Cobertura empírica no slice FII (n=1234): destinacao 99.1%, custodiante
+    # 99.8%, escriturador 100%, grupo_coordenador 88.8%, publico_alvo 100%,
+    # mercado_negociacao 96.7%, regime_distribuicao 100%, bookbuilding 100%,
+    # tipo_requerimento 100%. Campos de instrumento de dívida (lastro,
+    # garantias, agente_fiduciario, devedores) são 0% em FII — não espelhados.
+    destinacao_recursos: str | None = None           # texto livre do uso dos recursos do fundo
+    custodiante: str | None = None
+    escriturador: str | None = None
+    grupo_coordenador: str | None = None             # "COORDENADOR PLENO" | ...
+    publico_alvo: str | None = None                  # "Profissional" | "Geral" | "Qualificado"
+    mercado_negociacao: str | None = None            # "Balcão Organizado" | "Bolsa"
+    regime_distribuicao: str | None = None           # "Melhores Esforços" | "Garantia Firme"
+    bookbuilding: bool = False
+    tipo_requerimento: str | None = None             # rito (ex: "OPD Aut Profissional - sem bookbuilding")
+    # Enriquecimento via Informe Mensal Estruturado (CNPJ-indexed).
+    segmento: str | None = None                      # "Logística" | "Recebíveis" | ...
+    isin: str | None = None                          # do informe mensal (proxy de ticker)
 
 
 class CriterioScore(BaseModel):

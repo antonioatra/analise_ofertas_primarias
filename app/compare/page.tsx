@@ -97,11 +97,13 @@ function ComparePageContent() {
   const [comp, setComp] = useState<ComparacaoScore | null>(null);
   const [a, setA] = useState<CardData | null>(null);
   const [b, setB] = useState<CardData | null>(null);
-  // D22b — guardamos a Oferta crua dos dois lados (só RF) pra render
-  // o painel comparativo de estrutura (lastro/garantias/devedores) abaixo
-  // da tabela de critérios. Em RV e FII fica null e o painel não monta.
+  // D22b — guardamos a Oferta crua (RF) pra render o painel comparativo de
+  // estrutura (lastro/garantias/devedores) abaixo da tabela. D22c espelha
+  // o mesmo padrão para EmissaoFII com campos específicos do slice FII.
   const [ofertaA, setOfertaA] = useState<Oferta | null>(null);
   const [ofertaB, setOfertaB] = useState<Oferta | null>(null);
+  const [emissaoA, setEmissaoA] = useState<EmissaoFII | null>(null);
+  const [emissaoB, setEmissaoB] = useState<EmissaoFII | null>(null);
   const [erroFonte, setErroFonte] = useState<ReturnType<typeof propsDoErro> | null>(null);
 
   useEffect(() => {
@@ -127,6 +129,8 @@ function ComparePageContent() {
           setComp(c);
           setA(toCard(oa, 'fii_emissao'));
           setB(toCard(ob, 'fii_emissao'));
+          setEmissaoA(oa);
+          setEmissaoB(ob);
         } else {
           const [c, oa, ob] = await Promise.all([
             fetchCompare(idA, idB, 'rf', ctrl.signal),
@@ -367,6 +371,11 @@ function ComparePageContent() {
       {/* D22b — Estrutura comparada (CVM R160), só RF. Hidden quando ambos vazios. */}
       {tipo === 'rf' && ofertaA && ofertaB && <EstruturaR160Comparada a={ofertaA} b={ofertaB} />}
 
+      {/* D22c — Estrutura comparada para FII (campos diferentes do RF). */}
+      {tipo === 'fii_emissao' && emissaoA && emissaoB && (
+        <EstruturaR160ComparadaFII a={emissaoA} b={emissaoB} />
+      )}
+
       {/* Recomendações por perfil — só RF (RV/FII não geram) */}
       {comp.recomendacao_conservador && comp.recomendacao_arrojado && (
         <>
@@ -432,6 +441,66 @@ function EstruturaR160Comparada({ a, b }: { a: Oferta; b: Oferta }) {
           <VerFonte
             {...FONTES.CVM_R160}
             descricao="Campos estruturais publicados no R160 (Anexo C). Texto livre — sem score, exposição comparativa."
+            confianca="alta"
+          />
+        </div>
+      </div>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', overflow: 'hidden' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ background: 'var(--surface-hover)' }}>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>CAMPO</th>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>A</th>
+              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>B</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visiveis.map((l) => (
+              <tr key={l.label} style={{ borderTop: '1px solid var(--border)' }}>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', color: 'var(--text-muted)', fontSize: '13px', whiteSpace: 'nowrap' }}>{l.label}</td>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', fontSize: '13px', lineHeight: 1.5, color: l.a ? 'var(--text-primary)' : 'var(--text-muted)' }}>{l.a || '—'}</td>
+                <td style={{ padding: '12px 16px', verticalAlign: 'top', fontSize: '13px', lineHeight: 1.5, color: l.b ? 'var(--text-primary)' : 'var(--text-muted)' }}>{l.b || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// D22c — Painel comparativo de estrutura A vs B para emissões de FII.
+// Os campos do R160 são distintos do slice RF (cobertura empírica em FII:
+// destinacao_recursos 99%, custodiante 99%, escriturador 100%, grupo
+// coordenador 89%, publico_alvo / mercado_negociacao / regime_distribuicao
+// 97-100%). Esconde linhas em que ambos lados são null e o bloco inteiro
+// quando todas estão vazias.
+function EstruturaR160ComparadaFII({ a, b }: { a: EmissaoFII; b: EmissaoFII }) {
+  const linhas: { label: string; a: string | null | undefined; b: string | null | undefined }[] = [
+    { label: 'Segmento (informe)', a: a.segmento, b: b.segmento },
+    { label: 'Destinação dos recursos', a: a.destinacao_recursos, b: b.destinacao_recursos },
+    { label: 'Custodiante', a: a.custodiante, b: b.custodiante },
+    { label: 'Escriturador', a: a.escriturador, b: b.escriturador },
+    { label: 'Grupo do coordenador', a: a.grupo_coordenador, b: b.grupo_coordenador },
+    { label: 'Público-alvo', a: a.publico_alvo, b: b.publico_alvo },
+    { label: 'Mercado de negociação', a: a.mercado_negociacao, b: b.mercado_negociacao },
+    { label: 'Regime de distribuição', a: a.regime_distribuicao, b: b.regime_distribuicao },
+    { label: 'Rito (tipo de requerimento)', a: a.tipo_requerimento, b: b.tipo_requerimento },
+    { label: 'Bookbuilding', a: a.bookbuilding ? 'Sim' : 'Não', b: b.bookbuilding ? 'Sim' : 'Não' },
+    { label: 'ISIN (informe)', a: a.isin, b: b.isin },
+  ];
+  const visiveis = linhas.filter((l) => l.a || l.b);
+  if (visiveis.length === 0) return null;
+
+  return (
+    <div style={{ marginBottom: '32px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+        <h3 style={{ margin: 0 }}>Estrutura da emissão (CVM R160 — Anexo C FII)</h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <SeloConfianca nivel="alta" compact />
+          <VerFonte
+            {...FONTES.CVM_R160}
+            descricao="Campos estruturais publicados no R160 (Anexo C, cotas de FII). Segmento e ISIN vêm do Informe Mensal Estruturado quando o fundo já é listado."
             confianca="alta"
           />
         </div>

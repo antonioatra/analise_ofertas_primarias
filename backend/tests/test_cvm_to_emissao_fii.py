@@ -172,3 +172,109 @@ def test_administrador_do_informe_mensal_sobrepoe_quando_r160_ausente():
     emi = mapear(cvm, info_mensal=info)
     assert emi is not None
     assert emi.administrador == "Adm Do Informe DTVM"
+
+
+# ============================================================
+# D22c — Propagação dos campos estruturais do R160 (slice FII)
+# ============================================================
+
+
+def test_d22c_propaga_campos_estruturais_do_r160_quando_preenchidos():
+    """Os 5 campos com cobertura ≥ 88% no slice FII e os 4 do bloco D22c
+    chegam intactos do OfertaCVM ao EmissaoFII."""
+    cvm = _of(
+        destinacao_recursos="Investimento preponderante em Ativos Imobiliários",
+        custodiante="BANCO GENIAL S.A",
+        escriturador="BANCO GENIAL S.A",
+        grupo_coordenador="COORDENADOR PLENO",
+        publico_alvo="Profissional",
+        mercado_negociacao="Balcão Organizado",
+        regime_distribuicao="Melhores Esforços",
+        bookbuilding=True,
+        tipo_requerimento="OPD Aut Profissional",
+    )
+    emi = mapear(cvm)
+    assert emi is not None
+    assert emi.destinacao_recursos == "Investimento preponderante em Ativos Imobiliários"
+    assert emi.custodiante == "BANCO GENIAL S.A"
+    assert emi.escriturador == "BANCO GENIAL S.A"
+    assert emi.grupo_coordenador == "COORDENADOR PLENO"
+    assert emi.publico_alvo == "Profissional"
+    assert emi.mercado_negociacao == "Balcão Organizado"
+    assert emi.regime_distribuicao == "Melhores Esforços"
+    assert emi.bookbuilding is True
+    assert emi.tipo_requerimento == "OPD Aut Profissional"
+
+
+def test_d22c_campos_estruturais_ausentes_viram_none():
+    """OfertaCVM sem campos estruturais propaga None para EmissaoFII —
+    schema empírico em primeira emissão (sem prospecto na CVM ainda)."""
+    cvm = _of(
+        destinacao_recursos=None,
+        custodiante=None,
+        escriturador=None,
+        grupo_coordenador=None,
+    )
+    emi = mapear(cvm)
+    assert emi is not None
+    assert emi.destinacao_recursos is None
+    assert emi.custodiante is None
+    assert emi.escriturador is None
+    assert emi.grupo_coordenador is None
+    # bookbuilding tem default False (não-nulo): garante que ausência não vira None
+    assert emi.bookbuilding is False
+
+
+def test_d22c_segmento_e_isin_vem_do_informe_mensal_quando_listado():
+    """Segmento e ISIN são enriquecidos pelo Informe Mensal quando o FII
+    já está listado (CNPJ presente). Em 1ª emissão ficam None."""
+    info = InfoMensalFII({
+        "12.345.678/0001-00": {
+            "vp_cota": 100.0,
+            "taxa_adm_anual_pct": 1.0,
+            "isin": "BRTESTCTF000",
+            "segmento": "Logística",
+        }
+    })
+    emi = mapear(_of(), info_mensal=info)
+    assert emi is not None
+    assert emi.segmento == "Logística"
+    assert emi.isin == "BRTESTCTF000"
+
+
+def test_d22c_segmento_e_isin_none_em_primeira_emissao():
+    """Sem informe mensal (1ª emissão), segmento e ISIN ficam None."""
+    emi = mapear(_of(), info_mensal=InfoMensalFII({}))
+    assert emi is not None
+    assert emi.segmento is None
+    assert emi.isin is None
+
+
+def test_d22c_numero_emissao_csv_tem_prioridade_sobre_regex_e_heuristica():
+    """`Emissao` do CSV (55% preenchido em FII) é o número canônico — vence
+    regex no nome e heurística por listagem."""
+    # Nome diz "2ª Emissão" mas CSV traz 5 → vence o CSV
+    cvm = _of(nome_emissor="FUNDO X 2ª Emissão", numero_emissao_csv=5)
+    emi = mapear(cvm)
+    assert emi is not None
+    assert emi.numero_emissao == 5
+
+    # CSV ausente → cai na regex
+    cvm2 = _of(nome_emissor="FUNDO X 7ª Emissão", numero_emissao_csv=None)
+    emi2 = mapear(cvm2)
+    assert emi2 is not None
+    assert emi2.numero_emissao == 7
+
+    # CSV ausente + regex sem match + listado → heurística 2
+    info = InfoMensalFII({"12.345.678/0001-00": {"vp_cota": 100.0, "taxa_adm_anual_pct": 1.0}})
+    cvm3 = _of(nome_emissor="FUNDO SEM PISTA", numero_emissao_csv=None)
+    emi3 = mapear(cvm3, info_mensal=info)
+    assert emi3 is not None
+    assert emi3.numero_emissao == 2
+
+
+def test_d22c_inferir_numero_emissao_csv_fora_de_faixa_cai_no_fallback():
+    """CSV com número absurdo (0 ou >99) cai no fallback regex/heurística."""
+    assert _inferir_numero_emissao("FUNDO X 3ª Emissão", listado=False, csv_emissao=0) == 3
+    assert _inferir_numero_emissao("FUNDO X", listado=True, csv_emissao=100) == 2
+    assert _inferir_numero_emissao("FUNDO X 3ª Emissão", listado=False, csv_emissao=None) == 3

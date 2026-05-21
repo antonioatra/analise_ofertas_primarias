@@ -12,8 +12,9 @@ Comportamento por origem:
 - FII **listado com nova série**: enriquecimento via informe mensal (VP, taxa
   adm derivada de Taxa_Administracao_Pagar/PL, segmento, ISIN).
 
-`numero_emissao` é parseado do nome do fundo (regex "X Emissão" ou "X Série"):
-- Match → número inferido.
+`numero_emissao` prioriza o campo `Emissao` do CSV R160 (preenchimento ~55% em
+FII, mas é o número canônico quando presente). Se ausente:
+- Regex sobre o nome do fundo ("X Emissão" / "X Série") → número inferido.
 - Sem match + presente no informe mensal → marca como `>=2` (heurística).
 - Sem match + ausente do informe → assume `1`.
 
@@ -37,14 +38,21 @@ _RE_NUMERO_EMISSAO = re.compile(
 )
 
 
-def _inferir_numero_emissao(nome: str, listado: bool) -> int:
-    """Deduz número da emissão pelo nome do fundo ou pela presença no informe.
+def _inferir_numero_emissao(
+    nome: str,
+    listado: bool,
+    csv_emissao: int | None = None,
+) -> int:
+    """Deduz número da emissão (CSV `Emissao` > regex no nome > heurística).
 
-    `listado=True` (CNPJ no informe mensal) implica fundo já em operação, então
-    a oferta atual é necessariamente uma **subsequente** (>= 2ª).
+    `csv_emissao` (campo `Emissao` do R160, ~55% preenchido em FII) é o número
+    canônico quando presente. `listado=True` (CNPJ no informe mensal) implica
+    fundo já em operação — oferta é necessariamente uma **subsequente** (>= 2ª).
     """
+    if csv_emissao and 1 <= csv_emissao <= 99:
+        return csv_emissao
     if not nome:
-        return 1
+        return 2 if listado else 1
     m = _RE_NUMERO_EMISSAO.search(nome)
     if m:
         try:
@@ -88,8 +96,12 @@ def mapear(
     # Campos vindos só do informe mensal (FIIs listados).
     vp_cota_atual = info.get("vp_cota") if info else None
     taxa_adm = info.get("taxa_adm_anual_pct") if info else None
+    segmento = info.get("segmento") if info else None
+    isin = info.get("isin") if info else None
 
-    numero_emissao = _inferir_numero_emissao(cvm.nome_emissor, listado)
+    numero_emissao = _inferir_numero_emissao(
+        cvm.nome_emissor, listado, csv_emissao=cvm.numero_emissao_csv,
+    )
 
     status = cvm.status or ("Em distribuição" if cvm.em_distribuicao else "Encerrada")
 
@@ -113,6 +125,18 @@ def mapear(
         data_fim=cvm.data_encerramento,
         status=status,
         fonte="cvm_real",
+        # D22c — Estrutura do R160 (slice FII tem cobertura ≥ 88% nestes campos).
+        destinacao_recursos=cvm.destinacao_recursos,
+        custodiante=cvm.custodiante,
+        escriturador=cvm.escriturador,
+        grupo_coordenador=cvm.grupo_coordenador,
+        publico_alvo=cvm.publico_alvo,
+        mercado_negociacao=cvm.mercado_negociacao,
+        regime_distribuicao=cvm.regime_distribuicao,
+        bookbuilding=cvm.bookbuilding,
+        tipo_requerimento=cvm.tipo_requerimento,
+        segmento=segmento,
+        isin=isin,
     )
 
 

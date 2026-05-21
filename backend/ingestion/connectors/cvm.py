@@ -176,6 +176,19 @@ def _to_float(s: object) -> float | None:
         return None
 
 
+def _to_int(s: object) -> int | None:
+    """Converte número inteiro tolerando float-strings ('2', '2.0') ou números soltos."""
+    if s is None or pd.isna(s):
+        return None
+    s_str = str(s).strip()
+    if not s_str:
+        return None
+    try:
+        return int(float(s_str))
+    except (ValueError, TypeError):
+        return None
+
+
 def _to_bool(s: object) -> bool:
     if s is None or pd.isna(s):
         return False
@@ -239,6 +252,12 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
         custodiante=_to_str(row.get("Custodiante")),
         escriturador=_to_str(row.get("Escriturador")),
         grupo_coordenador=_to_str(row.get("Grupo_Coordenador")),
+        # D22c — Campos do R160 com boa cobertura em FII (e também úteis em RF).
+        mercado_negociacao=_to_str(row.get("Mercado_negociacao")),
+        regime_distribuicao=_to_str(row.get("Regime_distribuicao")),
+        bookbuilding=_to_bool(row.get("Bookbuilding")),
+        tipo_requerimento=_to_str(row.get("Tipo_requerimento")),
+        numero_emissao_csv=_to_int(row.get("Emissao")),
     )
 
 

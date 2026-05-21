@@ -505,6 +505,19 @@ export interface EmissaoFII {
   data_fim: string | null;
   status: string;
   fonte: 'cvm_real' | 'curado' | 'mock';
+  // D22c — Estrutura da emissão vinda do R160 (slice FII).
+  destinacao_recursos: string | null;
+  custodiante: string | null;
+  escriturador: string | null;
+  grupo_coordenador: string | null;
+  publico_alvo: string | null;
+  mercado_negociacao: string | null;
+  regime_distribuicao: string | null;
+  bookbuilding: boolean;
+  tipo_requerimento: string | null;
+  // Enriquecimento Informe Mensal Estruturado.
+  segmento: string | null;
+  isin: string | null;
 }
 
 // ============================================================
