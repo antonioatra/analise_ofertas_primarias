@@ -33,7 +33,13 @@ OLINDA_EXPECTATIVAS_BASE = (
 # Códigos SGS
 SERIE_SELIC_ANUALIZADA = 1178   # SELIC anualizada base 252 (% a.a.) — diário
 SERIE_IPCA_MENSAL = 433         # IPCA variação mensal (%) — mensal
-SERIE_IPCA_ACUM_12M = 4427      # IPCA variação % acumulada 12 meses — mensal (D4)
+# IPCA variação % acumulada 12 meses — mensal.
+# Originalmente usávamos SGS 4427 (D4), mas em 22/05/2026 descobrimos que o BCB
+# congelou essa série em 12/2014 e o último ponto devolve número-índice
+# (195790), não variação %. Trocado para SGS 13522, que mantém o cálculo vivo
+# (4.39% em 04/2026). Sanity check no `_ipca_acumulado_12m` rejeita valores
+# fora da banda razoável (impede regressão se a série virar índice de novo).
+SERIE_IPCA_ACUM_12M = 13522
 SERIE_CDI_DIARIO = 12           # Taxa CDI (% a.d.) — diário
 SERIE_USD_PTAX_VENDA = 1        # USD/BRL PTAX venda (R$) — diário
 SERIE_FOCUS_SELIC_12M = 4189    # Expectativa Focus SELIC fim 12m (% a.a.)
@@ -117,14 +123,28 @@ def _cdi_anualizado() -> float:
 def _ipca_acumulado_12m() -> float:
     """IPCA variação % acumulada em 12 meses.
 
-    Primeiro tenta a série SGS 4427 (BCB já consolida a janela 12m no
-    seu lado). Se falhar/voltar vazia, compõe manualmente sobre 12
-    observações da série 433: ∏(1 + ipca_mes_i/100) - 1.
+    Primeiro tenta a série SGS consolidada pelo BCB (13522). Se falhar
+    /voltar vazia/sair fora da banda esperada (sanity check), cai no
+    fallback de composição manual sobre 12 observações da série 433:
+    ∏(1 + ipca_mes_i/100) - 1.
+
+    Sanity check (D22-polish.4 — 22/05/2026): IPCA 12m no Brasil moderno
+    fica em [-2%, 25%]. Valores fora da banda quase certamente indicam
+    que a série virou número-índice (como aconteceu com SGS 4427 quando
+    foi descontinuada em 2014 e passou a devolver 195790).
     """
     try:
         pontos = _fetch_serie(SERIE_IPCA_ACUM_12M, ultimos_n=1)
         if pontos:
-            return float(pontos[-1]["valor"])
+            valor = float(pontos[-1]["valor"])
+            if -2.0 <= valor <= 25.0:
+                return valor
+            logger.warning(
+                "IPCA 12m via SGS %d devolveu %.2f%% (fora da banda razoável "
+                "[-2, 25] — provável mudança de unidade no BCB); compondo "
+                "manualmente sobre 433.",
+                SERIE_IPCA_ACUM_12M, valor,
+            )
     except (httpx.HTTPError, httpx.TimeoutException, BCBConnectorError, KeyError, ValueError) as exc:
         logger.info(
             "IPCA 12m via SGS %d falhou (%s); compondo manualmente sobre 433",

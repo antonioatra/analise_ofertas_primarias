@@ -116,6 +116,24 @@ class TestIpcaAcumulado12m:
         with pytest.raises(bcb.BCBConnectorError, match="esperava 12 meses"):
             bcb._ipca_acumulado_12m()
 
+    def test_sanity_check_rejeita_valor_fora_da_banda(self, monkeypatch):
+        """D22-polish.4 — Se a série 12m devolver valor fora de [-2, 25], cai
+        no fallback. Reproduz o caso real onde SGS 4427 foi descontinuada e
+        passou a devolver número-índice (195790)."""
+        mensal = [{"data": f"{i:02d}/01/2026", "valor": "0.3"} for i in range(1, 13)]
+
+        def fake_fetch(codigo, ultimos_n=1, timeout=5.0):
+            if codigo == bcb.SERIE_IPCA_ACUM_12M:
+                # número-índice impossível como variação 12m
+                return [{"data": "01/12/2014", "valor": "195790"}]
+            if codigo == bcb.SERIE_IPCA_MENSAL:
+                return mensal
+            raise AssertionError(codigo)
+
+        monkeypatch.setattr(bcb, "_fetch_serie", fake_fetch)
+        # 12 × 0,3% compostos ≈ 3,66% (dentro da banda razoável)
+        assert bcb._ipca_acumulado_12m() == pytest.approx(3.6597, abs=1e-3)
+
 
 # ============================================================
 # _focus_ipca_anual — Olinda OData
