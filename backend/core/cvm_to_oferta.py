@@ -33,6 +33,8 @@ from backend.core.models import (
     TipoOferta,
     Veredito,
 )
+from backend.data.models_db import ProspectoExtracao
+from backend.data.repos import RepoProspectoExtracao
 from backend.ingestion.macro.bcb import MacroSnapshotBCB
 
 logger = logging.getLogger(__name__)
@@ -140,8 +142,15 @@ def mapear(
     cvm: OfertaCVM,
     snap: MacroSnapshotBCB,
     hoje: date | None = None,
+    *,
+    repo_ext: RepoProspectoExtracao | None = None,
 ) -> Oferta | None:
-    """Converte uma `OfertaCVM` em `Oferta` com taxa estimada.
+    """Converte uma `OfertaCVM` em `Oferta`.
+
+    Quando `repo_ext` é passado e há extração `status='OK'` no banco para o
+    `numero_requerimento` da oferta, a taxa/indexador/prazo vêm do prospecto
+    (D22g) e `taxa_estimada=False`. Caso contrário, cai na heurística D19
+    (estimativa por tipo + curva DI).
 
     Retorna None se o `valor_mobiliario` está fora do mapa (FIDC, Notas
     Comerciais) — esses tipos voltam em v1 quando o schema for ampliado.
@@ -154,6 +163,12 @@ def mapear(
     indexador = INDEXADOR_PADRAO.get(tipo)
     if indexador is None:
         return None
+
+    # D22h — Caminho real: extração do prospecto persistida em D22g.
+    if repo_ext is not None:
+        ext = repo_ext.obter_por_numero_requerimento(cvm.numero_requerimento)
+        if ext is not None and _extracao_utilizavel(ext, tipo):
+            return _oferta_de_extracao(cvm, ext, snap, base, tipo=tipo)
 
     taxa, unidade = estimar_taxa(tipo, indexador, snap.cdi_anualizado, snap.ipca_12m)
 
@@ -229,20 +244,178 @@ def mapear_lote(
     ofertas_cvm: list[OfertaCVM],
     snap: MacroSnapshotBCB,
     hoje: date | None = None,
+    *,
+    repo_ext: RepoProspectoExtracao | None = None,
 ) -> list[Oferta]:
-    """Mapeia lote, descartando silenciosamente tipos fora do schema atual."""
+    """Mapeia lote, descartando silenciosamente tipos fora do schema atual.
+
+    `repo_ext` é propagado para `mapear()` — quando presente, cada oferta
+    consulta a extração D22g antes de cair na estimativa.
+    """
     out: list[Oferta] = []
     descartadas: list[str] = []
+    com_prospecto = 0
     for cvm in ofertas_cvm:
-        mapped = mapear(cvm, snap, hoje=hoje)
+        mapped = mapear(cvm, snap, hoje=hoje, repo_ext=repo_ext)
         if mapped is None:
             descartadas.append(cvm.valor_mobiliario)
         else:
             out.append(mapped)
+            if not mapped.taxa_estimada:
+                com_prospecto += 1
     if descartadas:
         logger.info(
             "cvm_to_oferta: %d ofertas descartadas (tipo fora do schema TipoOferta): %s",
             len(descartadas),
             sorted(set(descartadas)),
         )
+    if repo_ext is not None:
+        logger.info(
+            "cvm_to_oferta: %d/%d ofertas com taxa do prospecto (resto = estimativa)",
+            com_prospecto, len(out),
+        )
     return out
+
+
+# ============================================================
+# D22h — Caminho real (extração do prospecto via D22g)
+# ============================================================
+
+def _extracao_utilizavel(ext: ProspectoExtracao, tipo: TipoOferta) -> bool:
+    """Decide se a extração tem dado suficiente para virar Oferta real.
+
+    Critérios mínimos (gate além do `extraction_status='OK'` já filtrado no
+    repo): precisa de `taxa` resolvida e `indexador` coerente. Sem isso a
+    estimativa do D19 ainda é o melhor caminho.
+    """
+    if ext.taxa is None or ext.unidade is None:
+        return False
+    # Indexador do prospecto precisa bater com o `Indexador` literal do schema.
+    if ext.indexador not in {"CDI", "IPCA+", "Prefixado"}:
+        return False
+    return True
+
+
+def _oferta_de_extracao(
+    cvm: OfertaCVM,
+    ext: ProspectoExtracao,
+    snap: MacroSnapshotBCB,
+    base: date,
+    *,
+    tipo: TipoOferta,
+) -> Oferta:
+    """Monta Oferta usando a taxa real extraída do prospecto.
+
+    Reaproveita os mesmos defaults da estimativa (score/veredito/perfil
+    placeholders) — D14.5 reescreverá quando o scoring real estiver plugado
+    sobre extrações reais.
+    """
+    indexador: Indexador = ext.indexador  # type: ignore[assignment]  # gate em _extracao_utilizavel
+    taxa, unidade = _normalizar_taxa_unidade(
+        taxa_raw=float(ext.taxa),  # type: ignore[arg-type]  # idem
+        unidade_raw=ext.unidade,
+        indexador=indexador,
+        cdi_anual=snap.cdi_anualizado,
+    )
+
+    janela_inicio = cvm.data_registro or base
+    janela_fim = cvm.data_encerramento or (base + timedelta(days=5))
+    if janela_inicio > janela_fim:
+        janela_inicio = janela_fim - timedelta(days=5)
+
+    distribuidor = _mapear_distribuidor(cvm.nome_lider)
+
+    score = 55.0
+    veredito: Veredito = "Morna"
+    perfil_risco: PerfilRisco = "Moderado"
+    urgency = calcular_urgency_score(janela_fim, score, hoje=base)
+
+    prazo_meses = ext.prazo_meses or PRAZO_MEDIANO_MESES.get(tipo, 60)
+    prazo_dias = prazo_meses * 30
+    prazo_label = f"{prazo_meses} meses" if ext.prazo_meses else "n/d — ver prospecto"
+
+    produto_display = "Debênture Inc." if tipo == "Debênture Incentivada" else tipo
+    horas_ate_fim = max(1, (janela_fim - base).days) * 24
+
+    prospecto_url = ext.pdf.url_origem if ext.pdf is not None else None
+    rating = ext.rating_emissao or "n/d"
+    valor_minimo = float(ext.ticket_minimo_brl) if ext.ticket_minimo_brl else 1000.0
+
+    return Oferta(
+        id=f"CVM-{cvm.numero_requerimento}",
+        instituicao=cvm.nome_emissor,
+        emissor=cvm.nome_emissor,
+        distribuidor=distribuidor,
+        produto=produto_display,
+        tipo=tipo,
+        indexador=indexador,
+        taxa=taxa,
+        unidade=unidade,
+        prazo_dias=prazo_dias,
+        prazo_label=prazo_label,
+        prazo_meses=prazo_meses,
+        perfil_risco=perfil_risco,
+        rating=rating,
+        spread_vs_media=0.0,
+        delta_24h=0.0,
+        score_oportunidade=score,
+        veredito=veredito,
+        validade_horas=horas_ate_fim,
+        janela_inicio=janela_inicio,
+        janela_fim=janela_fim,
+        urgency_score=urgency,
+        lastro=None,
+        taxa_secundario=None,
+        premio_bps=None,
+        coordenadores=None,
+        valor_minimo=valor_minimo,
+        taxa_estimada=False,
+        prospecto_url=prospecto_url,
+        taxa_trecho=ext.taxa_trecho,
+        taxa_pagina=ext.taxa_pagina,
+        # Estrutura R160 continua sendo a fonte oficial — preferida ao texto livre do PDF.
+        tipo_lastro=cvm.tipo_lastro,
+        lastro_descricao=cvm.descricao_lastro or ext.lastro_descricao,
+        garantias=cvm.descricao_garantias or ext.garantias,
+        rating_agencia=cvm.avaliador_risco or ext.rating_agencia,
+        devedores=cvm.devedores_coobrigados,
+        destinacao_recursos=cvm.destinacao_recursos,
+        agente_fiduciario=cvm.agente_fiduciario,
+        custodiante=cvm.custodiante,
+        escriturador=cvm.escriturador,
+        site_emissor=cvm.endereco_emissor_url,
+    )
+
+
+def _normalizar_taxa_unidade(
+    *,
+    taxa_raw: float,
+    unidade_raw: str | None,
+    indexador: Indexador,
+    cdi_anual: float,
+) -> tuple[float, str]:
+    """Converte (taxa, unidade) do DB para o par exibido no front.
+
+    D22g grava três formatos:
+    - `pp`: spread sobre o indexador (ex.: "IPCA + 0,85%" → taxa=0.85, unidade=pp).
+    - `% CDI`: quando o prospecto diz "X% do CDI" (ex.: 108% CDI).
+    - `% a.a.`: prefixado.
+
+    Unifica com o caminho de estimativa (`estimar_taxa`) para a UI tratar
+    todas as ofertas com o mesmo par de unidades:
+    - IPCA+ → ('%' literal do spread real)
+    - CDI → '% CDI' (convertendo `pp` para % CDI equivalente quando preciso)
+    - Prefixado → '% a.a.'
+    """
+    if unidade_raw == "pp":
+        if indexador == "IPCA+":
+            return (round(taxa_raw, 2), "%")
+        if indexador == "CDI":
+            if cdi_anual > 0:
+                pct = (cdi_anual + taxa_raw) / cdi_anual * 100.0
+                return (round(pct, 1), "% CDI")
+            return (100.0, "% CDI")
+        return (round(taxa_raw, 2), "%")
+    if unidade_raw in {"% CDI", "% a.a."}:
+        return (round(taxa_raw, 2), unidade_raw)
+    return (round(taxa_raw, 2), unidade_raw or "%")

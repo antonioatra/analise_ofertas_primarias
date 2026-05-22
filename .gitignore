@@ -78,5 +78,9 @@ backend/data/case.db-wal
 backend/data/case.db-shm
 backend/data/pdfs/
 
+# Relatórios de runs do pipeline (D22f/D22h) — efêmeros, regeneráveis.
+_docs/d22f_cobertura_*.csv
+_docs/d22h_extracao_*.csv
+
 # Claude Code local config
 .claude/

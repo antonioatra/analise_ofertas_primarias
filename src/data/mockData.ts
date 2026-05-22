@@ -213,6 +213,11 @@ export interface Oferta {
   taxa_estimada?: boolean;
   prospecto_url?: string | null;
 
+  // D22h — Citação do prospecto (preenchido quando taxa veio do PDF). Hover do
+  // selo "✔ Taxa do prospecto · pg N" no Screener mostra trecho + página.
+  taxa_trecho?: string | null;
+  taxa_pagina?: number | null;
+
   // D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
   // Distinto de `lastro` (Lastro Decoder estruturado, mock-only): aqui é o
   // texto livre do campo correspondente do CSV oficial. UI esconde quando

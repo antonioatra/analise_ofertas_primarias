@@ -145,7 +145,24 @@ def _ofertas_cvm() -> list[Oferta]:
         )
         if not cvm_list:
             return []
-        mapped = mapear_ofertas_cvm(cvm_list, snap)
+        # D22h — Sessão SQLite passada ao mapper: quando há extração 'OK' do
+        # prospecto (D22g) para o numero_requerimento, a Oferta sai com taxa
+        # real + taxa_estimada=False. Sem registro → estimativa do D19.
+        from backend.data.database import sessao
+        from backend.data.repos import RepoProspectoExtracao
+        try:
+            with sessao() as s:
+                repo = RepoProspectoExtracao(s)
+                mapped = mapear_ofertas_cvm(cvm_list, snap, repo_ext=repo)
+        except Exception as exc:  # noqa: BLE001
+            # DB indisponível (file lock, schema fora de sync) — degrada para
+            # estimativa silenciosamente. Política sem-mock: nunca derruba o
+            # screener por causa do pipeline opcional.
+            import logging
+            logging.getLogger(__name__).warning(
+                "cvm_to_oferta: extrações indisponíveis (%s); usando estimativa.", exc,
+            )
+            mapped = mapear_ofertas_cvm(cvm_list, snap)
         if mapped:
             _OFERTAS_CACHE_CVM = mapped
         return mapped

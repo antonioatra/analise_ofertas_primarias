@@ -264,11 +264,23 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
-            TAXA FINAL ESTIMADA
+            {oferta.taxa_estimada ? 'TAXA FINAL ESTIMADA' : 'TAXA DO PROSPECTO'}
             {/* D14 — confiança da decomposição = mínima entre os drivers (residual costuma ser 'baixa') */}
             <SeloConfianca nivel={confiancaAgregada(xaiDrivers, oferta.taxa_estimada)} />
-            {/* D18 — fonte da TEA observada: dossiê regulatório da oferta */}
-            <VerFonte {...FONTES.CVM_R160} descricao={`Cadastro da oferta ${oferta.id} no Sistema de Ofertas (R160). TEA do prospecto preliminar.`} />
+            {/* D22h — VerFonte distinta por origem: trecho citado do PDF quando real, ficha CVM quando estimada. */}
+            {oferta.taxa_estimada || !oferta.taxa_trecho ? (
+              <VerFonte {...FONTES.CVM_R160} descricao={`Cadastro da oferta ${oferta.id} no Sistema de Ofertas (R160). TEA do prospecto preliminar.`} />
+            ) : (
+              <VerFonte
+                nome="Prospecto da oferta (CVM R160)"
+                url={oferta.prospecto_url ?? 'cvm_r160_prospecto'}
+                descricao={
+                  `"${oferta.taxa_trecho}"` +
+                  (oferta.taxa_pagina ? ` — página ${oferta.taxa_pagina} do prospecto.` : ' — citação extraída do prospecto definitivo.')
+                }
+                nota="Extração estruturada via LLM com validação §4.4 (D22g). Trecho citado é cópia literal do PDF."
+              />
+            )}
           </div>
           <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>{oferta.taxa}{oferta.unidade}</div>
         </div>

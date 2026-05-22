@@ -28,11 +28,11 @@ O parecer sênior (§1.3) classificou esta peça como **"a diferença entre POC 
 
 ## 3. Premissa nova — como achar o prospecto
 
-Três vias paralelas, ranqueadas por confiança:
+Três vias paralelas, ranqueadas por confiança (refinado em D22h.9 — campo bateu na descontinuação do portal antigo):
 
-1. **`endereco_emissor_url` (do R160, hoje exposto)** — 12-30% de cobertura RF, mais alto pra FII com administrador conhecido. Aponta para o site do emissor; scraping leve para localizar o PDF.
-2. **Scraping `sistemas.cvm.gov.br/?ofertasdist`** — endpoint público da CVM com filtro por `numero_requerimento` ou `cnpj_emissor`. Retorna lista de documentos publicados na oferta (Prospecto Definitivo, Anúncio de Início, etc.). **Esta é a via principal**, especialmente para FII (IPE é 0%).
-3. **`fundos.cvm.gov.br/documents/...` para FII** — alguns administradores publicam os PDFs em paths previsíveis. Fallback de cobertura.
+1. **`endereco_emissor_url` (do R160, hoje exposto)** — cobertura empírica baixa no slice em distribuição (vimos 0% nas 50 ofertas top em 22/05). Útil quando o emissor de RF expõe RI; FII raramente preenche.
+2. **API REST do portal SRE público** — `GET /sre-publico-cvm/rest/sitePublico/pesquisar/documentosPublicados/{idRequerimento}` retorna lista `[{idDocumento, nome, valor (UUID), …}]`. **Esta é a via principal** (90% de cobertura no smoke 22/05). O endpoint `/rest/download/zip/nome/arquivos/identificadores/{uuid}` baixa ZIP com 1 PDF; o downloader detecta ZIP e extrai. _Histórico:_ na entrega D22f a via 2 mirava `sistemas.cvm.gov.br/?ofertasdist` via Playwright; o portal virou frameset hub (sem campo de busca) — D22h.9 reescreveu para a API REST direta.
+3. **`web.cvm.gov.br/app/cvmweb/fii/consultacadastro` para FII** — fallback de cobertura para alguns administradores. Cobertura baixa no slice atual; mantido para FII de cadastro antigo.
 
 Critério de decisão por oferta:
 ```
@@ -40,7 +40,7 @@ def descobrir_prospecto(cvm: OfertaCVM) -> URL | None:
     if cvm.endereco_emissor_url:
         url = tentar_via_emissor(cvm)  # 1
         if url: return url
-    return tentar_via_scraping_cvm(cvm.numero_requerimento)  # 2
+    return tentar_via_scraping_cvm(cvm.numero_requerimento)  # 2 (API SRE)
 ```
 
 ---
@@ -258,16 +258,20 @@ Cada bloco é **½ a 1 dia**. Sequencial; cada um destrava o próximo.
 - [x] Testes: 14 do validador (cobre matriz §4.4: OK alta/media, DESCARTAR, QUARENTENA, FII feliz/sem termos/range) + 6 do extractor (seletor RF/FII, in-branco, ordem, top) + 11 do pipeline (OK RF/FII, DESCARTADA, QUARENTENA, FALHA LLM/PDF/sem-páginas, PULADA, forçar re-extração, inferência FII). Todos via monkeypatch — zero LLM real, zero binário PDF real.
 - ⏸️ Fixture de PDF real (`backend/tests/fixtures/prospecto_exemplo.pdf`) + smoke E2E: pendente. Quando rodar `scripts/extrair_batch.py` (D22h) com um prospecto cacheado, anotar latência + cobertura aqui.
 
-### D22h — Integração + UI + curadoria (1 dia) 🔴
-- [ ] `core/cvm_to_oferta._oferta_de_extracao(cvm, ext, snap, hoje)` — monta Oferta com taxa real, calcula unidade, `taxa_estimada=False`, `prospecto_url=ext.prospecto_pdf.url_origem`.
-- [ ] Wire em `cvm_to_oferta.mapear()` — consulta repo antes de estimar (ver §4.5).
-- [ ] `backend/tests/test_cvm_to_oferta_real.py` — mock repo: 1 extração OK e 1 sem registro; primeira vem do DB, segunda da estimativa.
-- [ ] `Oferta` ganha campos opcionais `taxa_trecho: str | None`, `taxa_pagina: int | None`. Espelha em `mockData.ts`.
-- [ ] `app/screener/page.tsx` — selo de 3 estados (✔ prospecto / ⓘ estimada / —). Hover ✔ mostra página + link `prospecto_url`.
-- [ ] `app/raio-x/page.tsx` — quando `taxa_estimada=false`, não degrada para baixa. Banner amarelo some. `VerFonte` da taxa usa `taxa_trecho` (citação direta).
-- [ ] Compare RF + FII — badge "✔ prospecto" no card quando aplicável.
-- [ ] `scripts/extrair_batch.py --top 50` — roda pipeline; meta ≥ 15 com `status=OK + confidence>=media`. Inspeção manual dos QUARENTENA → ajustar prompt se padrão recorrente.
-- [ ] Suite verde (~295 testes; +8 do bloco).
+### D22h — Integração + UI + curadoria (1 dia) ✅ (22/05)
+- [x] `core/cvm_to_oferta._oferta_de_extracao(cvm, ext, snap, base, *, tipo)` — Oferta com taxa real + `taxa_estimada=False` + `prospecto_url`/`taxa_trecho`/`taxa_pagina`. Reaproveita defaults de score/veredito/perfil até D14.5 reescrever sobre extrações reais.
+- [x] Wire em `cvm_to_oferta.mapear()` via `repo_ext: RepoProspectoExtracao | None = None` (default None preserva assinatura). `mapear_lote` também propaga; loga `N/total com taxa do prospecto`.
+- [x] `backend/api/main.py._ofertas_cvm` abre `sessao()` e passa repo. Try/except degrada silenciosamente para estimativa quando DB indisponível (política sem-mock preservada).
+- [x] `backend/tests/test_cvm_to_oferta_real.py` — 11 testes cobrindo caminho real OK, fallback estimativa, gate `_extracao_utilizavel`, conversão `pp`→`% CDI`, mistura lote, normalizador puro.
+- [x] `Oferta` ganha `taxa_trecho` / `taxa_pagina` (espelhado em `mockData.ts`).
+- [x] `app/screener/page.tsx` — selo 3 estados (✔ verde com hover do trecho + link / ⓘ amarelo / —); banner topo atualizado.
+- [x] `app/raio-x/page.tsx` — label "TAXA FINAL ESTIMADA" → "TAXA DO PROSPECTO" quando real; `VerFonte` cita trecho do PDF em vez da ficha R160. Banner de degradação já era condicional em `taxa_estimada`.
+- [x] `app/compare/page.tsx` — `CardData.taxaProspecto` em RF; pílula verde "✔ prospecto · pg N" no `OfertaCard`. Compare FII fica para v1 (mapper FII não foi wirado com repo nesta entrega — débito declarado).
+- [x] `scripts/extrair_batch.py` — CLI com `--tipo all|rf|fii --limite --forcar --throttle --modelo --csv`. Filtra categoria não-Prospecto (anúncios curtos), throttle anti-RPM, CSV de cobertura + resumo com critério §10.
+
+**D22h.9 — discovery refeito** (descoberto rodando em campo): `tentar_via_scraping_cvm` apontava pro frameset `sistemas.cvm.gov.br/?ofertasdist` (descontinuado — sem campo de busca real, 0% no portal vivo). Reescrito para a API REST do SRE: `GET /rest/sitePublico/pesquisar/documentosPublicados/{idRequerimento}` devolve lista de documentos com UUID; download via `GET /rest/download/zip/nome/arquivos/identificadores/{uuid}` traz ZIP com 1 PDF. `pdf_downloader` detecta ZIP por magic bytes (`PK\x03\x04`) e extrai. Cobertura subiu de 0% → 90% (45/50 em smoke real 22/05). Implementação preserva o nome antigo `_buscar_documentos_cvm_via_playwright` para não quebrar monkeypatches dos testes existentes.
+
+- [x] Suite verde (382 testes).
 
 ---
 
@@ -275,11 +279,11 @@ Cada bloco é **½ a 1 dia**. Sequencial; cada um destrava o próximo.
 
 | # | Risco | Probabilidade | Impacto | Mitigação |
 |---|---|---|---|---|
-| R1 | Scraping CVM bloqueado por anti-bot | Média | Alto | Playwright + Firefox (padrão ligaai-aula01). User-agent realista. Throttle 2s entre requests. Fallback para `endereco_emissor_url` quando bloquear. |
-| R2 | Cobertura combinada < 60% | Média | Alto | Aceitar parcial; declarar limitação e ainda assim ≥10 ofertas reais é viável. |
+| R1 | Scraping CVM bloqueado por anti-bot | Baixa | Alto | API REST do SRE pública sem auth (D22h.9). Throttle 2s+ entre lotes. Fallback `endereco_emissor_url` mantido. |
+| R2 | Cobertura combinada < 60% | Baixa | Alto | 90% no smoke 22/05 via SRE API direta. |
 | R3 | LLM hallucina taxa coerente mas falsa | Média | Alto | Validador §4.4 com range check; revisão manual de 30% das extrações na curadoria; rejeitar `confidence!=alta` na demo se sentir risco. |
-| R4 | PDF >500pg estoura contexto 128k | Baixa | Médio | Seletor de páginas-alvo reduz para ~10pg. Fallback: chunking com merge JSON. |
-| R5 | Groq free tier rate-limit em batch | Baixa | Baixo | 14.4k RPD comporta. Em batch grande, dormir 60s e continuar. |
+| R4 | PDF >500pg estoura contexto 128k / Groq TPM | Média | Médio | `TOP_PAGINAS_DEFAULT=6` + `MAX_CHARS_POR_PAGINA=6000` mantêm payload < 12k tokens (TPM Groq free tier llama-3.3-70b). |
+| R5 | Groq free tier rate-limit em batch | Média | Médio | `DEFAULT_MAX_RETRIES=0` no instructor + throttle 5s+ no batch + retry 30/60s para 429 no client. |
 | R6 | PDF protegido (sem texto) | Baixa | Baixo | Skip + log; oferta volta para estimativa. |
 | R7 | Quebra de schema no front | Baixa | Médio | Campos novos opcionais em `mockData.ts`. Backward compat por construção. |
 

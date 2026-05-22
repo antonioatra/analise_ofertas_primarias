@@ -108,10 +108,14 @@ export default function ScreenerPage() {
           <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--warning)' }} />
           <div>
             <strong>Estrutura via CVM Resolução 160</strong> — emissor, tipo, coordenador líder,
-            datas, volume e flags são oficiais e atualizados diariamente. <strong>Taxa e indexador</strong>{' '}
-            são estimados por tipo a partir da curva DI ao vivo (BCB) e tabela de prêmio crédito calibrada;
-            o número definitivo sai no prospecto. Cada linha estimada carrega o ícone{' '}
-            <Info size={11} style={{ verticalAlign: '-1px', color: 'var(--warning)' }} />.
+            datas, volume e flags são oficiais e atualizados diariamente.{' '}
+            <strong>Taxa e indexador</strong>{' '}
+            saem do prospecto quando o pipeline (D22g) extraiu (
+            <CheckCircle2 size={11} style={{ verticalAlign: '-1px', color: 'var(--success)' }} />
+            {' '}— hover mostra trecho citado + página); para as demais, são estimados pela curva DI ao
+            vivo (BCB) e tabela de prêmio crédito (
+            <Info size={11} style={{ verticalAlign: '-1px', color: 'var(--warning)' }} />
+            ).
           </div>
         </div>
       )}
@@ -263,13 +267,33 @@ export default function ScreenerPage() {
                   <td>{o.produto}</td>
                   <td style={{ fontFamily: "'Space Grotesk'" }}>
                     {o.taxa}{o.unidade}
-                    {o.taxa_estimada && (
+                    {o.taxa_estimada ? (
                       <span
                         title="Taxa estimada — CVM R160 não publica taxa. Inferida pelo tipo do papel, curva DI ao vivo (BCB) e tabela de prêmio crédito. O valor definitivo está no prospecto."
                         style={{ marginLeft: 6, cursor: 'help', verticalAlign: '-2px', display: 'inline-flex' }}
                       >
                         <Info size={12} style={{ color: 'var(--warning)' }} />
                       </span>
+                    ) : (
+                      // D22h — taxa real veio do prospecto (D22g). Verde + hover
+                      // mostra trecho citado + página + link público pro PDF.
+                      <a
+                        href={o.prospecto_url ?? undefined}
+                        target={o.prospecto_url ? '_blank' : undefined}
+                        rel={o.prospecto_url ? 'noreferrer' : undefined}
+                        title={
+                          (o.taxa_trecho ? `"${o.taxa_trecho}"` : 'Taxa firmada no prospecto.') +
+                          (o.taxa_pagina ? `\n— página ${o.taxa_pagina} do prospecto` : '') +
+                          (o.prospecto_url ? '\n(clique para abrir)' : '')
+                        }
+                        style={{
+                          marginLeft: 6, cursor: o.prospecto_url ? 'pointer' : 'help',
+                          verticalAlign: '-2px', display: 'inline-flex',
+                          color: 'var(--success)', textDecoration: 'none',
+                        }}
+                      >
+                        <CheckCircle2 size={12} />
+                      </a>
                     )}
                   </td>
                   <td>{o.prazo_label}</td>

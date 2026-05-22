@@ -131,9 +131,18 @@ TERMOS_FII = (
     r"investimento mínimo",
 )
 
-# Quantas páginas no top do ranking devolver. ~10 cabe folgado em 128k tokens
-# (≈30k de input) e cobre os termos relevantes mesmo com falsos positivos.
-TOP_PAGINAS_DEFAULT = 12
+# Quantas páginas no top do ranking devolver. 12 cabia no contexto 128k, mas o
+# free tier da Groq tem TPM de 12k em `llama-3.3-70b-versatile` (descoberto em
+# D22h.9 no batch real — 12 páginas pesavam ~18k tokens, dava 413). 6 cobre os
+# termos relevantes (taxa/indexador/prazo/garantias quase sempre se concentram
+# em 2-3 páginas; +3 de margem para falsos-positivos).
+TOP_PAGINAS_DEFAULT = 6
+
+# Limite de caracteres por página antes de mandar pro LLM. ~6000 chars ≈ 1500
+# tokens, suficiente para apanhar a remuneração e os campos relacionados. Em
+# páginas maiores (raras) o corte fica no meio da matriz numérica, mas o
+# entorno textual (`remuneração: …`) já vem antes — perda baixa, gain alto.
+MAX_CHARS_POR_PAGINA = 6000
 
 
 def selecionar_paginas_termos(
@@ -169,11 +178,23 @@ def selecionar_paginas_termos(
 # Serialização para o prompt
 # ============================================================
 
-def montar_texto_para_llm(paginas: list[PaginaPDF]) -> str:
+def montar_texto_para_llm(
+    paginas: list[PaginaPDF],
+    *,
+    max_chars_por_pagina: int = MAX_CHARS_POR_PAGINA,
+) -> str:
     """Concatena páginas em string única para o prompt do LLM.
 
-    Formato `=== Página N ===\\n<texto>\\n\\n` — o LLM consegue
-    referenciar a página correta no campo `pagina_da_taxa` do schema.
+    Formato `=== Página N ===\\n<texto>\\n\\n` — o LLM consegue referenciar
+    a página correta no campo `pagina_da_taxa` do schema.
+
+    Cada página é truncada em `max_chars_por_pagina` caracteres para caber
+    no TPM do free tier da Groq (12k tokens em `llama-3.3-70b-versatile`).
     """
-    blocos = [f"=== Página {pg.numero} ===\n{pg.texto.strip()}" for pg in paginas]
+    blocos: list[str] = []
+    for pg in paginas:
+        txt = pg.texto.strip()
+        if max_chars_por_pagina and len(txt) > max_chars_por_pagina:
+            txt = txt[:max_chars_por_pagina] + "\n[... truncado ...]"
+        blocos.append(f"=== Página {pg.numero} ===\n{txt}")
     return "\n\n".join(blocos)

@@ -44,7 +44,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_EXTRACTION_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_MAX_TOKENS = 2048
-DEFAULT_MAX_RETRIES = 2  # instructor retenta se o JSON sair fora do schema
+# 0 retries internos: cada chamada gasta no máximo 1 RPM (limite Groq free
+# tier = 30 RPM). Com `temperature=0.0` + JSON mode, schema raramente quebra;
+# se quebrar, validador externo descarta. Antes era 2, mas multiplicava o
+# consumo de RPM e causava 429 em cadeia no batch grande (D22h.9).
+DEFAULT_MAX_RETRIES = 0
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -151,9 +155,15 @@ def _extrair(
     """Chamada genérica ao instructor + Groq.
 
     Propaga `LLMUnavailable` em qualquer falha (sem chave, SDK ausente,
-    timeout, rate-limit, JSON inválido depois dos retries). Caller
+    timeout, rate-limit final, JSON inválido depois dos retries). Caller
     captura e marca a oferta como FALHA na auditoria.
+
+    Resiliência a rate-limit do Groq free tier (D22h.9): se a resposta vier
+    429 (RPM) ou 413 (TPM), espera ~30s e tenta de novo (até 2x). Erros não
+    relacionados a rate-limit caem direto em `LLMUnavailable`.
     """
+    import time
+
     client = _get_instructor_client()
     user_msg = (
         "Extraia os campos do schema a partir do texto do prospecto abaixo. "
@@ -162,22 +172,35 @@ def _extrair(
         f"{texto_paginas}"
     )
 
-    try:
-        result = client.chat.completions.create(
-            model=_extraction_model(),
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_msg},
-            ],
-            response_model=response_model,
-            max_retries=DEFAULT_MAX_RETRIES,
-            temperature=0.0,
-            max_tokens=DEFAULT_MAX_TOKENS,
-        )
-    except Exception as exc:
-        logger.warning("Extração estruturada via instructor falhou (%s)", exc)
-        raise LLMUnavailable(
-            f"chamada de extração via instructor+groq falhou: {exc}"
-        ) from exc
+    backoff_s = (30.0, 60.0)  # 2 retries com sleeps progressivos
+    ultimo_exc: Exception | None = None
+    for tentativa in range(len(backoff_s) + 1):
+        try:
+            return client.chat.completions.create(
+                model=_extraction_model(),
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_msg},
+                ],
+                response_model=response_model,
+                max_retries=DEFAULT_MAX_RETRIES,
+                temperature=0.0,
+                max_tokens=DEFAULT_MAX_TOKENS,
+            )
+        except Exception as exc:
+            msg = str(exc)
+            ultimo_exc = exc
+            eh_rate_limit = "429" in msg or "413" in msg or "rate_limit" in msg.lower()
+            if not eh_rate_limit or tentativa >= len(backoff_s):
+                break
+            espera = backoff_s[tentativa]
+            logger.warning(
+                "Groq rate-limit (tentativa %d) — aguardando %.0fs antes do retry.",
+                tentativa + 1, espera,
+            )
+            time.sleep(espera)
 
-    return result
+    logger.warning("Extração estruturada via instructor falhou (%s)", ultimo_exc)
+    raise LLMUnavailable(
+        f"chamada de extração via instructor+groq falhou: {ultimo_exc}"
+    ) from ultimo_exc

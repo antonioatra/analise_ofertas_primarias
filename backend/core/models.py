@@ -358,6 +358,12 @@ class Oferta(BaseModel):
     # Link público para o prospecto na CVM (quando disponível).
     prospecto_url: str | None = None
 
+    # D22h — Citação do prospecto (preenchido quando taxa_estimada=False e a
+    # extração D22g devolveu o trecho original do PDF). UI usa em popover do
+    # selo "✔ Taxa do prospecto · pg N".
+    taxa_trecho: str | None = None
+    taxa_pagina: int | None = None
+
     # D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
     # Distinta da taxa/indexador (esses ficam no prospecto). Preenchimento
     # parcial; UI esconde o bloco quando todos None.

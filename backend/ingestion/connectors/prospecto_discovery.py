@@ -63,6 +63,30 @@ CVM_FII_CADASTRO_URL = (
     "https://web.cvm.gov.br/app/cvmweb/fii/consultacadastro?cnpjFundo={cnpj}"
 )
 
+# D22h.9 — Endpoint REST do portal SRE público (sucessor do frameset antigo).
+# Descoberto via captura de XHR no `web.cvm.gov.br/sre-publico-cvm/#/oferta-publica/{id}`
+# em 22/05/2026: a SPA Angular consome este endpoint para listar documentos
+# da oferta. Sem auth, throughput suporta lote de dezenas de requests/min.
+SRE_DOCUMENTOS_URL = (
+    "https://web.cvm.gov.br/sre-publico-cvm/rest/sitePublico/pesquisar/"
+    "documentosPublicados/{id_requerimento}"
+)
+# O `valor` (UUID) de cada documento é descompactado via este endpoint.
+# Vem como `application/zip` com 1 PDF dentro (nome amigável). `pdf_downloader`
+# detecta o ZIP por content-type/magic e extrai o PDF antes de persistir.
+SRE_DOWNLOAD_URL = (
+    "https://web.cvm.gov.br/sre-publico-cvm/rest/download/zip/nome/arquivos/"
+    "identificadores/{uuid}"
+)
+# Headers exigidos pelo SRE (a API responde 200 sem Origin mas algumas
+# CDNs upstream filtram ausência de Referer; mantemos por compat).
+SRE_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "application/json",
+    "Origin": "https://web.cvm.gov.br",
+    "Referer": "https://web.cvm.gov.br/sre-publico-cvm/",
+}
+
 # Throttle entre requests externas (R1 do plano §9 — anti-bot CVM).
 THROTTLE_S = 2.0
 
@@ -153,53 +177,70 @@ def tentar_via_emissor(url_site: str, *, timeout: float = 10.0) -> ProspectoEnco
 
 
 # ============================================================
-# Via 2 — scraping sistemas.cvm.gov.br/?ofertasdist
+# Via 2 — API REST do portal SRE público (web.cvm.gov.br/sre-publico-cvm)
 # ============================================================
 
-# Função extraída para permitir monkeypatch em testes sem precisar de
-# binário do Playwright instalado.
-def _buscar_documentos_cvm_via_playwright(numero_requerimento: str) -> list[dict]:
-    """Abre o portal CVM e retorna lista de documentos da oferta.
+def _buscar_documentos_via_sre_api(
+    numero_requerimento: str, *, timeout: float = 15.0,
+) -> list[dict]:
+    """GET REST que devolve a lista de documentos publicados de uma oferta.
 
-    Cada item: `{"titulo": str, "url": str}`. Lista vazia se não encontrou.
-    Lança RuntimeError se Playwright não disponível (caller trata).
+    Cada item segue o schema do SRE:
+        {idDocumento, nome, data, hora, extencao, tamanho, valor}
+
+    Onde `valor` é o UUID que vai no endpoint de download e `nome` cobre
+    "Prospecto Definitivo" / "Prospecto Preliminar" / "Lâmina" / "Aviso ao
+    Mercado" / etc. Retorna `[]` em qualquer falha (caller trata).
     """
-    from playwright.sync_api import sync_playwright  # import lazy
+    if not numero_requerimento:
+        return []
+    url = SRE_DOCUMENTOS_URL.format(id_requerimento=numero_requerimento)
+    try:
+        with httpx.Client(timeout=timeout, headers=SRE_HEADERS) as c:
+            r = c.get(url)
+            if r.status_code != 200:
+                return []
+            data = r.json()
+    except Exception as exc:  # rede, JSON, timeout
+        logger.warning(
+            "tentar_via_sre_api falhou para %s: %s", numero_requerimento, exc,
+        )
+        return []
+    if not isinstance(data, list):
+        return []
+    return data
 
-    docs: list[dict] = []
-    with sync_playwright() as p:
-        browser = p.firefox.launch(headless=True)
-        try:
-            ctx = browser.new_context(user_agent=USER_AGENT)
-            page = ctx.new_page()
-            page.goto(CVM_OFERTAS_URL, wait_until="domcontentloaded", timeout=20_000)
-            # Campo de busca por número de requerimento. O id real pode mudar;
-            # heurística: localizar input cujo placeholder/label menciona requerimento.
-            campo = page.locator(
-                'input[placeholder*="Requerimento" i], input[id*="requerimento" i]'
-            ).first
-            if campo.count() == 0:
-                return docs
-            campo.fill(numero_requerimento)
-            page.keyboard.press("Enter")
-            page.wait_for_load_state("networkidle", timeout=15_000)
-            # Linha de resultado: clica para abrir detalhe.
-            linha = page.locator(f'text="{numero_requerimento}"').first
-            if linha.count() == 0:
-                return docs
-            linha.click()
-            page.wait_for_load_state("networkidle", timeout=15_000)
-            # Bloco de documentos: links contendo 'prospecto', 'anuncio', etc.
-            for a in page.locator("a").all():
-                titulo = (a.text_content() or "").strip()
-                if not titulo:
-                    continue
-                href = a.get_attribute("href") or ""
-                if any(tok in titulo.lower() for tok in TOKENS_PROSPECTO):
-                    docs.append({"titulo": titulo, "url": urljoin(CVM_OFERTAS_URL, href)})
-        finally:
-            browser.close()
-    return docs
+
+# Mantido para compatibilidade com `descobrir()` e testes pré-existentes que
+# fazem monkeypatch do nome antigo. Implementação real é via API REST do SRE.
+#
+# Schema antigo do retorno (mantido): cada item `{"titulo": str, "url": str}`.
+# A função adapta a resposta do SRE (`{nome, valor, ...}`) para esse formato.
+def _buscar_documentos_cvm_via_playwright(numero_requerimento: str) -> list[dict]:
+    """Lista documentos publicados de uma oferta SRE.
+
+    A API REST do `web.cvm.gov.br/sre-publico-cvm` substitui o scraping do
+    portal antigo (que era frameset estático sem campo de busca de fato).
+    Cada documento vem com `valor` (UUID) que abre via endpoint de download.
+
+    Mantemos o nome `_buscar_documentos_cvm_via_playwright` por
+    compatibilidade com testes que fazem monkeypatch — Playwright não é
+    mais usado aqui.
+    """
+    docs_raw = _buscar_documentos_via_sre_api(numero_requerimento)
+    out: list[dict] = []
+    for d in docs_raw:
+        nome = d.get("nome") or ""
+        uuid = d.get("valor") or ""
+        if not uuid or not nome:
+            continue
+        if not any(tok in nome.lower() for tok in TOKENS_PROSPECTO):
+            continue
+        out.append({
+            "titulo": nome,
+            "url": SRE_DOWNLOAD_URL.format(uuid=uuid),
+        })
+    return out
 
 
 def tentar_via_scraping_cvm(

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import tempfile
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,54 @@ TAMANHO_MIN_BYTES = 50 * 1024  # 50 KB
 
 class DownloadFalhou(RuntimeError):
     """Exceção fim-de-fila: rede inacessível ou conteúdo claramente inválido."""
+
+
+# ============================================================
+# ZIP → PDF (suporte ao endpoint SRE de download)
+# ============================================================
+
+_ZIP_MAGIC = b"PK\x03\x04"
+
+
+def _eh_zip(path: Path) -> bool:
+    """Detecta ZIP por magic bytes (mais robusto que content-type do servidor)."""
+    try:
+        with path.open("rb") as f:
+            return f.read(4) == _ZIP_MAGIC
+    except OSError:
+        return False
+
+
+def _extrair_pdf_do_zip(zip_path: Path) -> tuple[Path, int]:
+    """Extrai o primeiro PDF interno para um arquivo tmp; retorna (path, bytes).
+
+    A API SRE empacota 1 PDF por documento. Se vierem N PDFs (caso atípico),
+    pega o maior — costuma ser o prospecto principal. Levanta `DownloadFalhou`
+    se o ZIP for inválido ou não contiver PDF.
+    """
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            pdfs = [
+                info for info in z.infolist()
+                if info.filename.lower().endswith(".pdf") and not info.is_dir()
+            ]
+            if not pdfs:
+                raise DownloadFalhou(f"ZIP sem PDF interno: {zip_path}")
+            pdfs.sort(key=lambda i: i.file_size, reverse=True)
+            alvo = pdfs[0]
+            saida = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf.tmp")
+            saida.close()
+            with z.open(alvo) as src, open(saida.name, "wb") as dst:
+                total = 0
+                while True:
+                    chunk = src.read(64 * 1024)
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+                    total += len(chunk)
+            return Path(saida.name), total
+    except zipfile.BadZipFile as exc:
+        raise DownloadFalhou(f"ZIP corrompido: {zip_path} — {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -122,6 +171,18 @@ def baixar_pdf(
         raise DownloadFalhou(f"HTTP error baixando {url}: {exc}") from exc
 
     try:
+        # D22h.9 — Endpoint SRE entrega ZIP contendo o PDF. Detecta por magic
+        # bytes (`PK\x03\x04`) e extrai o primeiro PDF interno. dedup pelo
+        # sha do PDF (não do ZIP) — re-empacotamentos do mesmo PDF batem.
+        if _eh_zip(tmp_path):
+            extraido, novo_total = _extrair_pdf_do_zip(tmp_path)
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            tmp_path = extraido
+            total_bytes = novo_total
+
         if total_bytes < tamanho_min_bytes:
             raise DownloadFalhou(
                 f"Arquivo muito pequeno ({total_bytes} B < {tamanho_min_bytes} B); "

@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight, ShieldAlert } from 'lucide-react';
+import { GitCompare, ArrowLeft, Trophy, Equal, AlertTriangle, ChevronRight, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { fetchCompare, fetchEmissaoFII, fetchOferta, fetchOfertaRV, isAbortError } from '@/src/lib/api';
 import { ErroFonte, propsDoErro } from '@/src/components/ErroFonte';
 import { SeloConfianca } from '@/src/components/SeloConfianca';
@@ -44,6 +44,12 @@ interface CardData {
   id: string;
   titulo: string;
   subtitulo: string;
+  // D22h — Selo "✔ prospecto" no card (RF). FII também ganha quando o pipeline FII estiver curado em batch.
+  taxaProspecto?: {
+    pagina: number | null;
+    trecho: string | null;
+    url: string | null;
+  };
 }
 
 function toCard(o: Oferta | OfertaRV | EmissaoFII, tipo: TipoCompare): CardData {
@@ -76,6 +82,9 @@ function toCard(o: Oferta | OfertaRV | EmissaoFII, tipo: TipoCompare): CardData 
     id: rf.id,
     titulo: rf.emissor,
     subtitulo: `${rf.tipo} · ${rf.indexador} ${rf.taxa}${rf.unidade} · ${rf.prazo_label}`,
+    taxaProspecto: rf.taxa_estimada === false
+      ? { pagina: rf.taxa_pagina ?? null, trecho: rf.taxa_trecho ?? null, url: rf.prospecto_url ?? null }
+      : undefined,
   };
 }
 
@@ -551,6 +560,29 @@ function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: Car
       <div style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px' }}>
         {card.subtitulo}
       </div>
+      {card.taxaProspecto && (
+        // D22h — Selo "✔ prospecto" só aparece quando a taxa veio do PDF (D22g + D22h wire no mapper).
+        <a
+          href={card.taxaProspecto.url ?? undefined}
+          target={card.taxaProspecto.url ? '_blank' : undefined}
+          rel={card.taxaProspecto.url ? 'noreferrer' : undefined}
+          title={
+            (card.taxaProspecto.trecho ? `"${card.taxaProspecto.trecho}"` : 'Taxa firmada no prospecto.') +
+            (card.taxaProspecto.pagina ? `\n— página ${card.taxaProspecto.pagina} do prospecto` : '') +
+            (card.taxaProspecto.url ? '\n(clique para abrir)' : '')
+          }
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: '4px',
+            padding: '3px 8px', borderRadius: '9999px', marginBottom: '12px',
+            background: 'rgba(78, 222, 163, 0.10)', color: 'var(--success)',
+            fontSize: '11px', fontWeight: 600, textDecoration: 'none',
+            cursor: card.taxaProspecto.url ? 'pointer' : 'help',
+          }}
+        >
+          <CheckCircle2 size={12} />
+          ✔ prospecto{card.taxaProspecto.pagina ? ` · pg ${card.taxaProspecto.pagina}` : ''}
+        </a>
+      )}
       <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.04em', marginBottom: '4px' }}>
         SCORE PONDERADO
       </div>
