@@ -61,6 +61,29 @@ Progresso por bloco:
 
 Demo + deck + README atualizado. Sem código novo.
 
+#### Preparar para a demo (manhã do dia 28/05)
+
+Não tem cron — o pipeline de prospecto é stateful local (SQLite + PDFs em
+filesystem + chave Groq no `.env`). Manhã da apresentação, rodar:
+
+```powershell
+cd C:\Users\User\Documents\case
+.venv\Scripts\python.exe -m scripts.baixar_prospectos --top 100 --tipo all
+.venv\Scripts\python.exe -m scripts.extrair_batch --tipo all --limite 100 --modelo llama-3.1-8b-instant --throttle 3
+npm run dev
+```
+
+Conferir no Screener: ofertas com selo verde ✔ (taxa do prospecto) vs ⓘ amarelo
+(estimada). Hover do ✔ mostra trecho citado + página + link público pro PDF.
+
+Notas:
+- **Sem `--forcar`**: idempotência por (pdf_id, modelo) pula extrações OK do
+  dia anterior — economiza cota Groq.
+- **Cota Groq reseta diariamente 00:00 UTC** (21:00 BRT). Manhã da demo já tem
+  cota fresca de ambos modelos (70B 100k TPD + 8B 500k TPD).
+- **Fallback se cota acabar:** o Screener degrada para o caminho D19 (taxa
+  estimada por tipo + curva DI) automaticamente. Demo não quebra.
+
 ---
 
 ## 3. Política do LLM (estável desde 15/05)
