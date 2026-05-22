@@ -48,20 +48,38 @@ Fallback explícito, sem benchmark "semi-setorial inventado".
 
 ---
 
-## 2. Variante RF × RF (existente, sem mudança)
+## 2. Variante RF × RF (8 critérios — formalização D22-polish.3)
 
-Critérios da v1 do `comparator.py`, mantidos:
+Implementação em `backend/core/comparator.py`. Total dos pesos = 1.0. Critérios `n/a` (ex.: lastro sem CRI/CRA, prêmio sem secundário) são removidos do denominador na agregação — não distorcem o score.
 
-1. Taxa indexada anualizada (`to_tea`)
-2. Prêmio vs ANBIMA secundário (`premio_bps`)
-3. Prazo (DU/DC)
-4. Rating
-5. Liquidez secundária (volume médio 30d)
-6. Spread vs média do mesmo tipo
-7. Distribuidor (badge BTG/XP)
-8. Validade da oferta (janela de subscrição)
+| # | Critério | Peso | Fórmula | Fonte | Vencedor |
+|---|----------|------|---------|-------|----------|
+| 2.1 | Taxa Efetiva Anual (TEA) | 0.30 | `tea = to_tea(indexador, taxa, cdi, ipca)` — normaliza CDI/IPCA+/Pré para taxa nominal anual comparável | `math_engine.to_tea` + macro BCB | `tea_a > tea_b` (com banda de empate ±5 bps) |
+| 2.2 | Score Oportunidade | 0.20 | Score do modelo composto (D14.5: `core/opportunity.py`) em [0,100] | `core/scoring.py` | `score_a > score_b` (empate <3 pontos) |
+| 2.3 | Rating | 0.15 | `idx = RATING_ORDER[rating]` (AAA=0 … B=13) — menor índice = melhor | Avaliador R160 (`OfertaCVM.avaliador_risco`) ou prospecto | `idx_a < idx_b` |
+| 2.4 | Lastro (CRI/CRA) | 0.10 | `quality_score` do Lastro Decoder (D6); `n/a` se nenhum dos dois é CRI/CRA | Curado em v0; `core/lastro_decoder.py` em v1 | `quality_a > quality_b` |
+| 2.5 | Prêmio Primário↔Secundário | 0.10 | `premio_bps = (tea_primario − tea_secundario) × 10000`. `n/a` se ambos sem referência | ANBIMA secundário diário | `premio_a > premio_b` (empate <10 bps) |
+| 2.6 | Janela de Reserva (urgência) | 0.05 | `urgency = f(dias_até_fechamento, score_oferta)` em [0,100] — menor = mais tempo de decisão | `math_engine.calcular_urgency_score` | `urgency_a < urgency_b` (empate <10 pontos) |
+| 2.7 | Valor Mínimo | 0.05 | Valor em BRL — menor = mais acessível | R160 / prospecto | `valor_a < valor_b` |
+| 2.8 | Incentivo Fiscal (IR PF) | 0.05 | Booleano: `tipo ∈ {"Debênture Incentivada", "LCI", "LCA"}` | R160 (`OfertaCVM.titulo_incentivado`) + `TipoOferta` | `a_isenta and not b_isenta` |
 
-Documentado em `backend/core/comparator.py` (docstrings). **Não rescrito aqui** — o foco deste manual são as variantes novas.
+Agregação:
+```
+score_a = Σᵢ (peso_i × indicador_a_venceu_i)        /  Σᵢ peso_i_aplicável
+```
+
+Onde `indicador_a_venceu_i ∈ {1, 0.5, 0}` (vence, empate, perde) e `peso_i_aplicável = 0` para critérios `n/a`.
+
+### Confiança RF (efeito da flag `taxa_estimada` — D22h)
+
+A TEA (critério 2.1) entra com confiança diferente conforme a origem da taxa:
+
+| `taxa_estimada` | Origem | Confiança | Render UI |
+|---|---|---|---|
+| `False` | Extração do prospecto (D22g) com `extraction_status='OK'` e `extraction_confidence ∈ {alta, media}` | `alta`/`media` | ✔ verde + hover do trecho citado + link pro PDF |
+| `True` | Estimativa heurística (D19): spread médio por tipo + CDI ao vivo | `baixa` (waterfall do Raio-X degrada por construção) | ⓘ amarelo + banner explicativo |
+
+Quando uma oferta vai pra comparação com TEA estimada, o critério ainda é avaliado, mas a recomendação por perfil (conservador/arrojado) ganha disclaimer textual. Em v1 (pós-batch curado), a flag pode também entrar como pesinho próprio no `score_oportunidade`.
 
 ---
 
@@ -275,6 +293,44 @@ Output: lista `Oportunidade(oferta_id, motivo, anomalias, confianca_agregada)`. 
 - **Amostra pequena.** IPO/FO brasileiro tem poucas dezenas/ano. Z-scores e percentis carregam ruído. Mitigação: tag `confianca` no payload + anomalias `confianca: baixa` rotuladas "indicativa, não acionável".
 - **Janela viva no R160.** Decisão D12 — não esticamos o conector para histórico amplo. Confiança ajustada por N preserva honestidade metodológica.
 - **Sem ML supervisionado.** Anomaly detection é estatística clássica (z-score + thresholds), não modelo aprendido. Decisão consciente para preservar auditabilidade no prazo TAPI.
+- **Taxa estimada não entra em z-score de spread.** O detector §5.2 só roda sobre ofertas com `taxa_estimada=False` (extração real do prospecto). Senão, o ruído da heurística por tipo contaminaria a distribuição e qualquer flag teria magnitude inflada. Em v0 o detector trabalha sobre subconjunto pequeno (~15-20 ofertas com prospecto extraído); quando atinge N≥20, sobe para `confianca: alta`.
+
+---
+
+## 9. Flag `taxa_estimada` no pipeline (D19 → D22h)
+
+A flag binária no `Oferta` indica a origem da TEA — não é métrica em si, é metadado de proveniência. Ela rege duas decisões mecânicas:
+
+### 9.1 No Raio-X (`app/raio-x/page.tsx`)
+
+A confiança final do waterfall é calculada por `confiancaAgregada(drivers, taxa_estimada)`:
+
+```
+confiança_final = "baixa"                                    se taxa_estimada
+confiança_final = min(confianca(driver_i))                   caso contrário
+```
+
+Quando `taxa_estimada=true`, o banner amarelo "Decomposição sobre taxa estimada" aparece declarando a degradação. Quando `false`, `VerFonte` ao lado da taxa cita o trecho exato do PDF (campo `taxa_trecho`) e linka pro `prospecto_url`.
+
+### 9.2 No `opportunity.py` (camada 3)
+
+Anomalias detectadas em ofertas com `taxa_estimada=true` são **automaticamente** marcadas `acionavel=False`:
+
+```python
+acionavel = (flag.confianca != "baixa") and (not oferta.taxa_estimada)
+```
+
+Isso evita falso-positivo do detector §5.1 (residual XAI anômalo): se a TEA de entrada já é estimada, qualquer "residual" é só ruído do estimador. O detector ainda registra o flag para visibilidade, mas a UI das oportunidades só promove os `acionavel=True`.
+
+### 9.3 No `screener_tool` (copiloto)
+
+Cada oferta listada para o LLM agora carrega `(✔ prospecto · pg N)` ou `(taxa estimada)` no render compacto. O prompt do tool instrui o copiloto a tratar "taxa estimada" como indicativa, não acionável, ao recomendar.
+
+### 9.4 Migração esperada
+
+Hoje (22/05): 0 ofertas com taxa do prospecto no DB local (batch precisa rodar — runbook em `tarefas_ate_28_05.md §2.5`). 100% das ofertas RF do CVM saem com `taxa_estimada=True`.
+
+Após batch (com cota Groq disponível): ≥15 ofertas com `taxa_estimada=False` no Screener (critério §10 do plano D22-extracao). À medida que o pipeline diário roda, a fração cresce em direção a 100% (limitado pela cobertura SRE — hoje ~40% das ofertas em distribuição publicam prospecto formalmente; aviso ao mercado é só capa).
 
 ---
 

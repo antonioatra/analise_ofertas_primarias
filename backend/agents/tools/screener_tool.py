@@ -13,10 +13,23 @@ from backend.core.models import Oferta
 
 
 def _formatar_oferta(o: Oferta) -> str:
-    """Render compacto e LLM-friendly de uma oferta."""
+    """Render compacto e LLM-friendly de uma oferta.
+
+    Inclui o flag `taxa_estimada` no texto para o copiloto saber a diferença
+    entre número firme (extraído do prospecto via pipeline D22g/D22h) e
+    número heurístico (estimativa por tipo + curva DI — caminho D19). Sem
+    isso o LLM recomendava com a mesma confiança ofertas reais e estimadas.
+    """
     distrib = ", ".join(o.distribuidor)
+    # Selo no campo de taxa — espelha o ✔/ⓘ que a UI mostra.
+    if o.taxa_estimada:
+        selo_taxa = " (taxa estimada)"
+    else:
+        pg = f", pg {o.taxa_pagina}" if o.taxa_pagina else ""
+        selo_taxa = f" (✔ prospecto{pg})"
     base = (
-        f"- [{o.id}] {o.emissor} · {o.tipo} · {o.indexador} {o.taxa}{o.unidade} · "
+        f"- [{o.id}] {o.emissor} · {o.tipo} · {o.indexador} {o.taxa}{o.unidade}"
+        f"{selo_taxa} · "
         f"prazo {o.prazo_label} · score {o.score_oportunidade:.0f}/100 · {o.veredito}"
     )
     extras = []
@@ -52,6 +65,10 @@ def screener_tool(
 
     Returns:
         String com lista formatada das ofertas que casam com os filtros.
+        Cada linha marca a origem da taxa entre parênteses: `(✔ prospecto)`
+        para taxas extraídas do PDF via pipeline D22g/D22h e `(taxa estimada)`
+        para o caminho heurístico (estimativa por tipo + curva DI). Use esse
+        sinal ao recomendar — taxa estimada é indicativa, não acionável.
     """
     ofertas = gerar_ofertas_mercado(seed=42)
 
