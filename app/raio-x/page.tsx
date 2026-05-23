@@ -385,7 +385,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
             ) : (
             <>
             <div style={{ height: '350px', width: '100%' }}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <BarChart data={waterfallData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
                   <XAxis dataKey="name" tick={{ fill: '#909097', fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -464,7 +464,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
             <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>Comportamento da taxa desta oferta nos últimos 12 meses.</p>
             
             <div style={{ height: '220px', width: '100%' }}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <LineChart data={historico} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
                   <XAxis dataKey="mes" tick={{ fill: '#909097', fontSize: 10 }} axisLine={false} tickLine={false} />

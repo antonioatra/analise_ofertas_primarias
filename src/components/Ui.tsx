@@ -110,7 +110,7 @@ export const TrendCard = ({ icone, categoria, variacao_48h, resumo, sparkline }:
         }}>{seta} {variacao > 0 ? '+' : ''}{variacao.toFixed(2)}%</div>
       </div>
       <div style={{ height: '40px', margin: '12px 0' }}>
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <AreaChart data={sparklineData}>
             <Area type="monotone" dataKey="val" stroke={cor} fill={`${cor}22`} strokeWidth={2} isAnimationActive={false} />
           </AreaChart>
@@ -170,7 +170,7 @@ const tooltipStyle = {
 export const CurvaDIChart = ({ data }: { data: any[] }) => {
   return (
     <div style={{ height: '350px', width: '100%', marginTop: '16px' }}>
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
         <ComposedChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(69, 70, 77, 0.3)" vertical={false} />
           <XAxis dataKey="contrato" axisLine={false} tickLine={false} tick={{fill: '#909097', fontSize: 11}} dy={10} />
