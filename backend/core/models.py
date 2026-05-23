@@ -144,7 +144,9 @@ class OfertaCVM(BaseModel):
     valor_mobiliario: str               # "Debêntures", "CRA", "CRI", "Cotas de FIDC"
     nome_emissor: str
     cnpj_emissor: str | None = None
-    nome_lider: str | None = None       # banco coordenador líder
+    nome_lider: str | None = None       # banco coordenador líder (razão social)
+    cnpj_lider: str | None = None       # D22-polish.10
+    coordenador_canonico: str | None = None  # D22-polish.10 — "BTG Pactual", "Itaú BBA", etc.
     tipo_oferta: str                    # PRIMARIA / SECUNDARIA
     data_requerimento: date | None = None
     data_registro: date | None = None
@@ -279,8 +281,17 @@ class OfertaRV(BaseModel):
     setor: str | None = None
     coordenador_lider: str | None = None
     cnpj_coordenador_lider: str | None = None
+    coordenador_canonico: str | None = None  # D22-polish.10 — "BTG Pactual" / "Itaú BBA" / ...
     demais_coordenadores: list[str] = Field(default_factory=list)
     coordenadores: CoordenadorSindicato | None = None  # D14 — view agregada
+
+    # D22-polish.10 — Natureza da oferta (R160 `Tipo_Oferta`): PRIMARIA / SECUNDARIA / MISTA.
+    # Distinto de `tipo_oferta` (IPO/Follow-on) que é a classificação regulatória do papel.
+    # Importante para o assessor: mista mexe com diluição; secundária é cash-out de
+    # acionistas sem novo capital para a empresa.
+    natureza_oferta: Literal["primaria", "secundaria", "mista"] | None = None
+    # Público-alvo do prospecto (R160 `Publico_alvo`): "Profissional" | "Qualificado" | "Público Geral".
+    publico_alvo: str | None = None
 
     # Estrutura da oferta
     numero_acoes_ofertadas: float | None = None
@@ -376,6 +387,11 @@ class Oferta(BaseModel):
     # descrição granular original — UI mostra como tooltip.
     setor: str | None = None
     cnae_descricao: str | None = None
+
+    # D22-polish.10 — Coordenador canonicalizado (chave de agregação por
+    # entidade real, não razão social). Ex.: "BTG PACTUAL SERVIÇOS FINANCEIROS
+    # S/A DTVM" e "BANCO BTG PACTUAL S/A" colapsam em "BTG Pactual".
+    coordenador_canonico: str | None = None
 
     # D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
     # Distinta da taxa/indexador (esses ficam no prospecto). Preenchimento

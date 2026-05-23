@@ -131,13 +131,38 @@ def _row_rv(**override) -> pd.Series:
     return pd.Series(base)
 
 
-def test_rv_classifica_como_ipo_sem_tocar_brapi():
-    """Bug B: parser deixa ticker=None e tipo=IPO. Resolução vira no enriquecimento."""
+def test_rv_classifica_via_cadastro_cia_aberta(monkeypatch):
+    """D22-polish.10: classificação IPO×Follow-on×Re-IPO via cadastro CVM
+    (não mais via BRAPI search, que caiu no paywall pra ilíquidos).
+
+    Aqui monkeypatch garante AUSENTE → IPO; testes da resolução real
+    estão em test_cad_cia_aberta.py."""
+    from backend.ingestion.connectors import cad_cia_aberta
+    monkeypatch.setattr(cad_cia_aberta, "situacao_cia", lambda c: "AUSENTE")
     of = _row_to_oferta_rv(_row_rv())
     assert of is not None
     assert of.ticker is None
-    assert of.tipo_oferta == "IPO"  # default; enriquecedor BRAPI promove se achar ticker
+    assert of.tipo_oferta == "IPO"
     assert of.listada is False
+
+
+def test_rv_classifica_follow_on_quando_cia_ativa(monkeypatch):
+    """CNPJ no cadastro CVM como ATIVO → Follow-on (não importa o ticker)."""
+    from backend.ingestion.connectors import cad_cia_aberta
+    monkeypatch.setattr(cad_cia_aberta, "situacao_cia", lambda c: "ATIVO")
+    of = _row_to_oferta_rv(_row_rv())
+    assert of is not None
+    assert of.tipo_oferta == "Follow-on"
+
+
+def test_rv_classifica_re_ipo_quando_cia_cancelada(monkeypatch):
+    """CNPJ no cadastro CVM como CANCELADA (deslistada) → Re-IPO. Caso GOL
+    pós-Chapter 11."""
+    from backend.ingestion.connectors import cad_cia_aberta
+    monkeypatch.setattr(cad_cia_aberta, "situacao_cia", lambda c: "CANCELADA")
+    of = _row_to_oferta_rv(_row_rv())
+    assert of is not None
+    assert of.tipo_oferta == "Re-IPO"
 
 
 def test_rv_bdr_classificado_como_listagem_bdr():

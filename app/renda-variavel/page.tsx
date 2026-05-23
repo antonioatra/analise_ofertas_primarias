@@ -216,20 +216,47 @@ export default function RendaVariavelPage() {
             </tr>
           </thead>
           <tbody>
-            {filtradas.slice(0, 30).map((o) => (
-              <tr key={o.id}>
+            {filtradas.slice(0, 30).map((o) => {
+              // D22-polish.10 — status visual: caducada/revogada/encerrada ficam
+              // cinza/dim pra não competirem no scan visual com ofertas vivas.
+              const STATUS_MORTO = new Set(['Registro Caducado', 'Oferta Revogada', 'Oferta Encerrada', 'Requerimento Expirado']);
+              const morta = STATUS_MORTO.has(o.status);
+              const rowStyle: React.CSSProperties = morta ? { opacity: 0.55 } : {};
+              // Label do ticker: "pré-IPO" só faz sentido quando é IPO real.
+              const tickerLabel = o.ticker
+                ? o.ticker
+                : o.tipo_oferta === 'IPO' ? <span style={{ color: 'var(--text-muted)' }}>pré-IPO</span>
+                : o.tipo_oferta === 'Re-IPO' ? <span style={{ color: 'var(--text-muted)' }} title="Empresa que foi deslistada e está retornando à bolsa">deslistada</span>
+                : <span style={{ color: 'var(--text-muted)' }}>—</span>;
+              return (
+              <tr key={o.id} style={rowStyle}>
                 <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
                   {o.emissor}
+                  {o.coordenador_canonico && (
+                    <span title={o.coordenador_lider ?? ''} style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)', cursor: 'help' }}>
+                      {o.coordenador_canonico}
+                    </span>
+                  )}
                 </td>
                 <td style={{ fontFamily: "'Space Grotesk'", fontWeight: 600 }}>
-                  {o.ticker || <span style={{ color: 'var(--text-muted)' }}>pré-IPO</span>}
+                  {tickerLabel}
                 </td>
                 <td>
                   <span style={tipoPill(o.tipo_oferta)}>{o.tipo_oferta}</span>
+                  {o.natureza_oferta && (
+                    <span title="Natureza R160" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)' }}>
+                      {o.natureza_oferta === 'primaria' ? 'primária' : o.natureza_oferta === 'secundaria' ? 'secundária' : 'mista'}
+                    </span>
+                  )}
+                  {o.publico_alvo && (
+                    <span title="Público-alvo do prospecto" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)' }}>
+                      {o.publico_alvo}
+                    </span>
+                  )}
                 </td>
                 <td style={{ fontFamily: "'Space Grotesk'" }}>{fmtMilhoes(o.valor_total_ofertado)}</td>
                 <td style={{ fontFamily: "'Space Grotesk'", fontSize: '12px' }}>{fmtQtd(o.numero_acoes_ofertadas)}</td>
-                <td style={{ fontSize: '12px' }}>{o.coordenador_lider || '—'}</td>
+                <td style={{ fontSize: '12px' }} title={o.coordenador_lider ?? ''}>{o.coordenador_canonico || o.coordenador_lider || '—'}</td>
                 <td style={{ fontSize: '12px', fontFamily: "'Space Grotesk'" }}>{fmtData(o.data_inicio)}</td>
                 <td>
                   <span style={statusPill(o.status)}>{o.status}</span>
@@ -248,7 +275,8 @@ export default function RendaVariavelPage() {
                   </a>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {filtradas.length > 30 && (

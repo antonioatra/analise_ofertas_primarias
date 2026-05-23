@@ -218,13 +218,22 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
     # como em-distribuição por engano.
     em_distrib = status_req in STATUS_EM_DISTRIBUICAO
 
+    # D22-polish.10 — coordenador canonicalizado (BTG/Itaú/XP/...) por regex
+    # sobre Nome_Lider; CNPJ_Lider guardado para futuro mapping fino.
+    from backend.core.coordenador import canonicalizar
+    nome_lider_raw = str(row.get("Nome_Lider") or "") or None
+    cnpj_lider_raw = str(row.get("CNPJ_Lider") or "") or None
+    coord_canon = canonicalizar(nome_lider_raw, cnpj_lider_raw)
+
     return OfertaCVM(
         numero_requerimento=str(numero_req),
         numero_processo=str(row.get("Numero_Processo") or "") or None,
         valor_mobiliario=str(valor_mob).strip(),
         nome_emissor=str(nome_emissor).strip(),
         cnpj_emissor=str(row.get("CNPJ_Emissor") or "") or None,
-        nome_lider=str(row.get("Nome_Lider") or "") or None,
+        nome_lider=nome_lider_raw,
+        cnpj_lider=cnpj_lider_raw,
+        coordenador_canonico=coord_canon,
         tipo_oferta=str(row.get("Tipo_Oferta") or "").strip(),
         data_requerimento=_to_date(row.get("Data_requerimento")),
         data_registro=_to_date(row.get("Data_Registro")),
@@ -408,10 +417,32 @@ def _row_to_oferta_rv(row: pd.Series) -> OfertaRV | None:
     else:
         tipo_vm = "Ações"
 
-    # Classificação inicial. BDR é fixo; IPO vs Follow-on é resolvido depois
-    # pelo enriquecimento BRAPI (search por nome do emissor) — sem isso, a
-    # heurística estática viu AZUL/GOL/BANCO PINE como IPO.
-    tipo_oferta = "Listagem BDR" if tipo_vm == "BDR" else "IPO"
+    # D22-polish.10: IPO×Follow-on×Re-IPO via cadastro CVM de cia aberta.
+    # Antes dependia de BRAPI search (que caiu no paywall pra tickers
+    # ilíquidos/deslistados), e GOL/VIA/BRF — empresas LISTADAS ou já
+    # deslistadas — caíam erroneamente em "IPO". Cadastro CVM é authoritative:
+    # ATIVA→Follow-on, CANCELADA→Re-IPO, AUSENTE→IPO real.
+    if tipo_vm == "BDR":
+        tipo_oferta = "Listagem BDR"
+    else:
+        from backend.ingestion.connectors.cad_cia_aberta import classificar_rv
+        tipo_oferta = classificar_rv(cnpj or "", valor_mobiliario=valor_mob)
+
+    # D22-polish.10 — coordenador canônico (BTG/Itaú/XP/...).
+    from backend.core.coordenador import canonicalizar
+    nome_lider_rv = str(row.get("Nome_Lider") or "").strip() or None
+
+    # D22-polish.10 — natureza primária/secundária/mista (R160 `Tipo_Oferta`).
+    tipo_oferta_raw = str(row.get("Tipo_Oferta") or "").strip().upper()
+    natureza: str | None = None
+    if tipo_oferta_raw == "PRIMARIA":
+        natureza = "primaria"
+    elif tipo_oferta_raw == "SECUNDARIA":
+        natureza = "secundaria"
+    elif tipo_oferta_raw == "MISTA":
+        natureza = "mista"
+
+    publico_alvo = str(row.get("Publico_alvo") or "").strip() or None
 
     return OfertaRV(
         id=f"RV-CVM-{numero_req}",
@@ -420,7 +451,10 @@ def _row_to_oferta_rv(row: pd.Series) -> OfertaRV | None:
         ticker=None,
         tipo_valor_mobiliario=tipo_vm,
         tipo_oferta=tipo_oferta,
-        coordenador_lider=str(row.get("Nome_Lider") or "").strip() or None,
+        coordenador_lider=nome_lider_rv,
+        coordenador_canonico=canonicalizar(nome_lider_rv),
+        natureza_oferta=natureza,
+        publico_alvo=publico_alvo,
         numero_acoes_ofertadas=_to_float(row.get("Qtde_Total_Registrada")),
         valor_total_ofertado=_to_float(row.get("Valor_Total_Registrado")),
         data_inicio=_to_date(row.get("Data_Registro")),
@@ -449,7 +483,10 @@ def fetch_ofertas_rv_cvm(
         zip_path = _garantir_zip()
         df = _ler_csv_resolucao_160(zip_path)
 
-        df = df[df["Tipo_Oferta"].str.upper() == "PRIMARIA"]
+        # D22-polish.10: aceita MISTA (tem componente primária) junto com PRIMARIA.
+        # Secundária pura (cash-out de acionistas sem capital novo) fica fora — não
+        # é oferta primária no sentido econômico que o produto cobre.
+        df = df[df["Tipo_Oferta"].str.upper().isin(["PRIMARIA", "MISTA"])]
         df = df[df["Valor_Mobiliario"].isin(ESCOPO_VALOR_MOBILIARIO_RV)]
         df = df.sort_values("Data_Registro", ascending=False, na_position="last")
 

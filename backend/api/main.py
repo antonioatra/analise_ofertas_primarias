@@ -760,14 +760,15 @@ class OfertasRVResponse(BaseModel):
 
 
 def _resolver_tickers_via_search(ofertas: list[OfertaRV]) -> list[OfertaRV]:
-    """Bug B (D22d-rv): resolve ticker por nome do emissor via BRAPI search.
+    """Resolve ticker por nome do emissor via BRAPI search.
 
-    Sem isto, AZUL/GOL/BANCO PINE caem em IPO (heurística estática antiga).
-    Quando search devolve ticker, vira Follow-on; quando não, segue IPO
-    (caso legítimo de pré-listagem). BDR/UNIT mantêm a classificação inicial.
+    Histórico: na entrega D22d-rv, esta função era a SOURCE OF TRUTH de
+    IPO×Follow-on. D22-polish.10 (BRAPI no paywall pra ilíquidos) moveu a
+    classificação para `cad_cia_aberta` (cadastro CVM). Aqui só
+    enriquecemos com ticker quando o search responde — `tipo_oferta` já
+    veio classificado do mapper, não sobrescrevemos.
 
-    Buscas vão em paralelo (até 8 workers) — sem isto a primeira carga seria
-    33 chamadas BRAPI em sequência. Cache TTL 6h amortiza dali em diante.
+    Buscas em paralelo (até 8 workers). Cache TTL 6h amortiza.
     """
     alvos = [
         (i, o) for i, o in enumerate(ofertas)
@@ -788,9 +789,9 @@ def _resolver_tickers_via_search(ofertas: list[OfertaRV]) -> list[OfertaRV]:
         if t is None:
             resolvidas.append(o)
         else:
+            # `listada=True` quando achamos ticker; tipo_oferta preserva.
             resolvidas.append(o.model_copy(update={
                 "ticker": t,
-                "tipo_oferta": "Follow-on",
                 "listada": True,
             }))
     return resolvidas

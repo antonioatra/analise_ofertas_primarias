@@ -240,6 +240,7 @@ def mapear(
         # D22-polish.9
         setor=cvm.setor,
         cnae_descricao=cvm.cnae_descricao,
+        coordenador_canonico=cvm.coordenador_canonico,
     )
 
 
@@ -390,6 +391,7 @@ def _oferta_de_extracao(
         # D22-polish.9
         setor=cvm.setor,
         cnae_descricao=cvm.cnae_descricao,
+        coordenador_canonico=cvm.coordenador_canonico,
     )
 
 

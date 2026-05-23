@@ -224,6 +224,10 @@ export interface Oferta {
   setor?: string | null;
   cnae_descricao?: string | null;
 
+  // D22-polish.10 — Nome canônico do coordenador (BTG Pactual / Itaú BBA / XP /
+  // ...). Usar este pra agregações; `distribuidor` (lista) fica como antes.
+  coordenador_canonico?: string | null;
+
   // D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
   // Distinto de `lastro` (Lastro Decoder estruturado, mock-only): aqui é o
   // texto livre do campo correspondente do CSV oficial. UI esconde quando
@@ -615,6 +619,11 @@ export interface OfertaRV {
   tipo_oferta: TipoOfertaRV;
   setor: string | null;
   coordenador_lider: string | null;
+  coordenador_canonico?: string | null;  // D22-polish.10
+  // D22-polish.10 — Natureza do R160 (PRIMARIA / SECUNDARIA / MISTA).
+  // Distinto de `tipo_oferta` (regulatório: IPO/Follow-on/Re-IPO/BDR).
+  natureza_oferta?: 'primaria' | 'secundaria' | 'mista' | null;
+  publico_alvo?: string | null;
   numero_acoes_ofertadas: number | null;
   preco_minimo: number | null;
   preco_maximo: number | null;
