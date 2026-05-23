@@ -222,14 +222,36 @@ def _to_iso(data_br: str) -> str:
 # API pública (com cache e fallback)
 # ============================================================
 
-@lru_cache(maxsize=1)
+_SNAPSHOT_TTL_S = 15 * 60  # 15min — equilibra "dados frescos" com "não martelar BCB"
+_snapshot_cache: tuple[float, MacroSnapshotBCB | None] | None = None
+
+
+def _snapshot_cache_clear() -> None:
+    """Reset do cache em RAM — usado em testes ou pelo endpoint admin."""
+    global _snapshot_cache
+    _snapshot_cache = None
+
+
 def fetch_macro_snapshot(_cache_bust: int = 0) -> MacroSnapshotBCB | None:
     """Busca snapshot completo do BCB.
 
-    Usa lru_cache para evitar martelar o BCB. Para invalidar manualmente,
-    chame `fetch_macro_snapshot.cache_clear()` ou passe `_cache_bust`.
-    Devolve None em caso de falha (após retries) — chamador deve usar fallback.
+    Cache TTL 15min. Substituiu `lru_cache` em D22-polish.11 — aquele só
+    invalidava em restart do processo, daí fixes de schema (IPCA 4427→13522
+    em polish.4) precisavam matar o backend pra aparecer. TTL pega no
+    máximo 15min após o fix entrar.
+
+    `_cache_bust` força refresh (compat com chamadas que passavam o arg).
+    Devolve None em caso de falha (após retries) — chamador usa fallback.
     """
+    global _snapshot_cache
+    import time as _t
+    now = _t.time()
+    if (
+        _cache_bust == 0
+        and _snapshot_cache is not None
+        and (now - _snapshot_cache[0]) < _SNAPSHOT_TTL_S
+    ):
+        return _snapshot_cache[1]
     try:
         selic, data_iso = _selic_atual()
         cdi = _cdi_anualizado()
@@ -251,7 +273,12 @@ def fetch_macro_snapshot(_cache_bust: int = 0) -> MacroSnapshotBCB | None:
             "BCB snapshot OK: SELIC=%.2f IPCA12m=%.2f CDI=%.2f USD=%s SELIC12m_focus=%s IPCA12m_focus=%s",
             selic, ipca, cdi, dolar, selic_proj, ipca_proj,
         )
+        _snapshot_cache = (now, snap)
         return snap
     except (httpx.HTTPError, httpx.TimeoutException, BCBConnectorError, KeyError, ValueError) as exc:
         logger.warning("BCB snapshot falhou (%s); usando fallback", exc)
         return None
+
+
+# Backwards-compat: testes existentes chamam `fetch_macro_snapshot.cache_clear()`.
+fetch_macro_snapshot.cache_clear = _snapshot_cache_clear  # type: ignore[attr-defined]

@@ -23,9 +23,12 @@ export const FONTES = {
     descricao: 'Mediana das projeções Focus para IPCA (12m e ano corrente). Substitui a série 4188 com problema histórico (correção do parecer sênior).',
   },
   BCB_IPCA_12M: {
-    nome: 'BCB SGS — séries 4427/4428',
-    url: 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.4427/dados',
-    descricao: 'IPCA acumulado 12m construído a partir das séries oficiais 4427 (variação mensal) e 4428 (índice).',
+    // D22-polish.4 — Trocado de SGS 4427 para 13522 (4427 descontinuada em 2014;
+    // continua respondendo 200 mas devolve número-índice em vez de variação %).
+    // Fallback de composição manual sobre a série 433 (IPCA mensal) preservado.
+    nome: 'BCB SGS — série 13522',
+    url: 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.13522/dados',
+    descricao: 'IPCA — variação % acumulada em 12 meses (série consolidada pelo BCB). Fallback automático para composição sobre SGS 433 (IPCA mensal) quando a 13522 cai ou devolve valor fora da banda razoável.',
   },
   BCB_USD: {
     nome: 'BCB PTAX — USD/BRL',

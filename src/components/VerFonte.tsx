@@ -8,7 +8,7 @@ export interface FonteRef {
   nome: string;
   /** URL primária. Pode ser sentinela tipo "prospecto_preliminar" (não-clicável). */
   url: string;
-  /** Detalhe textual: "Série 11 — SELIC efetiva", "12m via 4427/4428". */
+  /** Detalhe textual: "Série 11 — SELIC efetiva", "IPCA 12m via SGS 13522". */
   descricao?: string;
   /** ISO YYYY-MM-DD — quando o dado foi puxado da fonte. */
   data_coleta?: string;

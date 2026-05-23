@@ -110,11 +110,19 @@ app.add_middleware(
 # - **Modo demo** (`DEMO_MODE=1` ou `X-Demo-Mode: 1`): fallback explícito para
 #   `gerar_ofertas_mercado(seed=42)` para apresentação offline.
 #
-# O cache CVM é lazy-built no primeiro acesso. Em modo normal, se a CVM ou o
-# BCB (snapshot macro) falharem, o endpoint Screener devolve 503 — sem
-# fallback silencioso.
+# O cache CVM é lazy-built no primeiro acesso e renovado a cada CACHE_TTL_S
+# segundos. TTL existe para:
+# - Pegar mudanças no R160 ao longo do dia (publica várias vezes)
+# - Permitir que fixes de schema/limit do conector apareçam sem precisar
+#   reiniciar o backend (a primeira reclamação que motivou D22-polish.11).
+# Em modo normal, se a CVM ou o BCB (snapshot macro) falharem, o endpoint
+# Screener devolve 503 — sem fallback silencioso.
+import time
+CACHE_TTL_S = 15 * 60  # 15 minutos
+
 _OFERTAS_CACHE_MOCK: list[Oferta] = []
 _OFERTAS_CACHE_CVM: list[Oferta] = []
+_OFERTAS_CACHE_CVM_AT: float = 0.0
 
 
 def _ofertas_mock() -> list[Oferta]:
@@ -130,8 +138,8 @@ def _ofertas_cvm() -> list[Oferta]:
     Retorna `[]` se BCB (snapshot macro) ou CVM indisponíveis — caller
     decide entre 503 e fallback de demo.
     """
-    global _OFERTAS_CACHE_CVM
-    if _OFERTAS_CACHE_CVM:
+    global _OFERTAS_CACHE_CVM, _OFERTAS_CACHE_CVM_AT
+    if _OFERTAS_CACHE_CVM and (time.time() - _OFERTAS_CACHE_CVM_AT) < CACHE_TTL_S:
         return _OFERTAS_CACHE_CVM
     try:
         snap = fetch_macro_snapshot()
@@ -183,6 +191,7 @@ def _ofertas_cvm() -> list[Oferta]:
             mapped = mapear_ofertas_cvm(cvm_list, snap)
         if mapped:
             _OFERTAS_CACHE_CVM = mapped
+            _OFERTAS_CACHE_CVM_AT = time.time()
         return mapped
     except Exception as exc:  # noqa: BLE001
         # Connector já loga detalhes; aqui só registramos o efeito.
@@ -223,13 +232,17 @@ def _achar_oferta(oferta_id: str, *, demo: bool = False) -> Oferta:
 # o motor consome o que estiver disponível e marca confiança proporcional ao N.
 # ============================================================
 _EMISSOES_FII_CACHE_CVM: list[EmissaoFII] = []
+_EMISSOES_FII_CACHE_CVM_AT: float = 0.0
 _INFO_FII_CACHE: InfoMensalFII | None = None
+_INFO_FII_CACHE_AT: float = 0.0
 
 
 def _info_mensal_fii() -> InfoMensalFII:
-    global _INFO_FII_CACHE
-    if _INFO_FII_CACHE is None:
-        _INFO_FII_CACHE = fetch_informe_mensal_fii()
+    global _INFO_FII_CACHE, _INFO_FII_CACHE_AT
+    if _INFO_FII_CACHE is not None and (time.time() - _INFO_FII_CACHE_AT) < CACHE_TTL_S:
+        return _INFO_FII_CACHE
+    _INFO_FII_CACHE = fetch_informe_mensal_fii()
+    _INFO_FII_CACHE_AT = time.time()
     return _INFO_FII_CACHE
 
 
@@ -240,8 +253,8 @@ def _emissoes_fii_cvm() -> list[EmissaoFII]:
     se cair, emissões saem sem VP/taxa adm (scoring degrada `confianca` em
     `_criterio_taxa_adm_fii` e `_criterio_premio_vp_fii` por construção).
     """
-    global _EMISSOES_FII_CACHE_CVM
-    if _EMISSOES_FII_CACHE_CVM:
+    global _EMISSOES_FII_CACHE_CVM, _EMISSOES_FII_CACHE_CVM_AT
+    if _EMISSOES_FII_CACHE_CVM and (time.time() - _EMISSOES_FII_CACHE_CVM_AT) < CACHE_TTL_S:
         return _EMISSOES_FII_CACHE_CVM
     try:
         # D22-polish.5: o universo CVM em distribuição é ~200 emissões FII
@@ -253,6 +266,7 @@ def _emissoes_fii_cvm() -> list[EmissaoFII]:
         mapped = mapear_emissoes_fii(cvm_list, info_mensal=_info_mensal_fii())
         if mapped:
             _EMISSOES_FII_CACHE_CVM = mapped
+            _EMISSOES_FII_CACHE_CVM_AT = time.time()
         return mapped
     except Exception as exc:  # noqa: BLE001
         import logging
@@ -1197,21 +1211,18 @@ def get_relatorio(
         if eventos_reais:
             cenario = cenario.model_copy(update={"eventos_proximos": eventos_reais})
 
-    # RV: tenta CVM; em modo normal exige real, em demo cai pro mock
+    # RV: tenta CVM; lista vazia hoje é estado real (RV brasileiro tem volume
+    # baixo, pode não ter nenhuma oferta em distribuição num dado dia). Em
+    # demo cai pro mock. Não levantamos 503 mais por "vazio" (D22-polish.11
+    # — feedback do assessor: relatório quebrava sempre que não havia IPO
+    # acontecendo, que é a regra no mercado BR).
     ofertas_rv: list[OfertaRV] = []
     if incluir_rv:
         ofertas_rv = fetch_ofertas_rv_cvm(apenas_em_distribuicao=True, limit=20)
-        if not ofertas_rv:
-            if not demo:
-                raise HTTPException(
-                    status_code=503,
-                    detail={
-                        "erro": "CVM RV indisponível — desative incluir_rv ou tente mais tarde",
-                        "fonte_indisponivel": "cvm",
-                    },
-                )
+        if not ofertas_rv and demo:
             ofertas_rv = gerar_ofertas_rv_mock()
-        ofertas_rv = _enriquecer_com_brapi(ofertas_rv)
+        if ofertas_rv:
+            ofertas_rv = _enriquecer_com_brapi(ofertas_rv)
 
     # Notícias: best-effort (contexto, não bloqueia)
     noticias = fetch_noticias(apenas_com_match=False, limit=10)
@@ -1252,6 +1263,28 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     response: str
+
+
+@app.post("/api/v1/admin/clear-cache")
+def admin_clear_cache():
+    """Força reset de todos os caches em RAM (RF, FII, info mensal, snapshot BCB).
+
+    Caches em disco (ZIP CVM, CSV IPE, JSON CNPJ) NÃO são tocados — esses
+    têm TTL próprio e são authoritative para o conteúdo bruto. Esse endpoint
+    serve pra quando um fix de schema/limit do conector entrou mas o backend
+    está com o cache do código antigo (D22-polish.11).
+    """
+    global _OFERTAS_CACHE_CVM, _OFERTAS_CACHE_CVM_AT
+    global _EMISSOES_FII_CACHE_CVM, _EMISSOES_FII_CACHE_CVM_AT
+    global _INFO_FII_CACHE, _INFO_FII_CACHE_AT
+    _OFERTAS_CACHE_CVM = []
+    _OFERTAS_CACHE_CVM_AT = 0.0
+    _EMISSOES_FII_CACHE_CVM = []
+    _EMISSOES_FII_CACHE_CVM_AT = 0.0
+    _INFO_FII_CACHE = None
+    _INFO_FII_CACHE_AT = 0.0
+    fetch_macro_snapshot.cache_clear()  # type: ignore[attr-defined]
+    return {"status": "ok", "cleared": ["ofertas_rf", "emissoes_fii", "info_mensal_fii", "macro_snapshot"]}
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
