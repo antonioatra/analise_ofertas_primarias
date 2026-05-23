@@ -154,12 +154,15 @@ def test_rv_propaga_status_requerimento_direto():
     assert of.status == "Registro Concedido"
 
 
-def test_rv_status_em_distribuicao_inclui_3_estados():
-    """Bug A: filtro `apenas_em_distribuicao` deve aceitar os 3 status vivos."""
+def test_rv_status_em_distribuicao_inclui_estados_vivos():
+    """Bug A (D22d-rv) + D22-polish.5: filtro `apenas_em_distribuicao` aceita
+    os 4 status vivos. Aguardando Bookbuilding entrou em polish.5 quando
+    estendemos o filtro de status para RF e FII também."""
     assert STATUS_RV_EM_DISTRIBUICAO == {
         "Em distribuição",
         "Em análise",
         "Registro Concedido",
+        "Aguardando Bookbuilding",
     }
 
 

@@ -141,7 +141,11 @@ def _ofertas_cvm() -> list[Oferta]:
             apenas_em_distribuicao=True,
             apenas_primaria=True,
             apenas_escopo=True,
-            limit=200,
+            # D22-polish.5: universo real RF em distribuição (no escopo CRI/CRA/
+            # Debêntures/LF, sem FIDC) está em ~230 ofertas após filtro por
+            # status. Limit=500 comporta com folga; mapper descarta FIDC/NC
+            # naturalmente.
+            limit=500,
         )
         if not cvm_list:
             return []
@@ -226,7 +230,10 @@ def _emissoes_fii_cvm() -> list[EmissaoFII]:
     if _EMISSOES_FII_CACHE_CVM:
         return _EMISSOES_FII_CACHE_CVM
     try:
-        cvm_list = fetch_emissoes_fii_cvm(apenas_em_distribuicao=True, limit=100)
+        # D22-polish.5: o universo CVM em distribuição é ~200 emissões FII
+        # (vs ~30 RF). Limit=100 cortava arbitrariamente. 300 cobre o estado
+        # vivo com folga e mantém latência aceitável (R160 é cacheado).
+        cvm_list = fetch_emissoes_fii_cvm(apenas_em_distribuicao=True, limit=300)
         if not cvm_list:
             return []
         mapped = mapear_emissoes_fii(cvm_list, info_mensal=_info_mensal_fii())

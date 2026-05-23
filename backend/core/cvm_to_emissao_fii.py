@@ -116,7 +116,12 @@ def mapear(
         preco_emissao=preco_emissao,
         quantidade_cotas=qtde_cotas,
         vp_cota_atual=vp_cota_atual,
-        cotacao_atual=None,  # BRAPI não cobre FII com confiança; v1
+        # D22-polish.6 (23/05/2026): BRAPI passou a exigir token pago para
+        # FII (qualquer ticker XYZ11). Free tier devolve 401 MISSING_TOKEN
+        # — confirmado em smoke contra KNCR11/MXRF11/HGLG11/XPLG11/HFOF11/
+        # KNRI11. Mantemos None aqui; alternativas viáveis (paid Brapi,
+        # Yahoo via `XPLG11.SA`, scrape StatusInvest) ficam para v1.
+        cotacao_atual=None,
         numero_emissao=numero_emissao,
         taxa_administracao_pct=taxa_adm,
         custo_estruturacao=None,    # só no prospecto

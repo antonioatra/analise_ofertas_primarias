@@ -69,12 +69,23 @@ ESCOPO_VALOR_MOBILIARIO_RV = {
 }
 
 # Status de Requerimento que indicam oferta ainda viva na CVM. Outros
-# (Encerrada, Caducada, Cancelada, ...) saem do filtro `apenas_em_distribuicao`.
-STATUS_RV_EM_DISTRIBUICAO = {
+# (Encerrada, Caducada, Cancelada, Revogada, Suspensa, ...) saem do filtro
+# `apenas_em_distribuicao`.
+#
+# D22d-rv (20/05) introduziu este filtro só para RV. D22-polish.5 (22/05)
+# estendeu a derivação `em_distribuicao` para RF e FII usando o mesmo
+# critério, depois de detectar que a derivação por data (`data_encerramento
+# >= hoje`) incluía "Registro Caducado" e "Oferta Revogada" indevidamente
+# (45 falsos positivos no slice FII em distribuição).
+STATUS_EM_DISTRIBUICAO = {
     "Em distribuição",
     "Em análise",
     "Registro Concedido",
+    "Aguardando Bookbuilding",  # fase pré-distribuição, ainda viva
 }
+
+# Alias retrocompatível — mantém imports antigos de outros módulos.
+STATUS_RV_EM_DISTRIBUICAO = STATUS_EM_DISTRIBUICAO
 
 
 class CVMConnectorError(RuntimeError):
@@ -201,7 +212,11 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
         return None
 
     data_enc = _to_date(row.get("Data_Encerramento"))
-    em_distrib = data_enc is None or data_enc >= date.today()
+    status_req = str(row.get("Status_Requerimento") or "").strip()
+    # D22-polish.5: derivação por status (não por data). "Registro Caducado"
+    # e "Oferta Revogada" tinham data_encerramento futura no R160 e entravam
+    # como em-distribuição por engano.
+    em_distrib = status_req in STATUS_EM_DISTRIBUICAO
 
     return OfertaCVM(
         numero_requerimento=str(numero_req),
@@ -214,7 +229,7 @@ def _row_to_oferta(row: pd.Series) -> OfertaCVM | None:
         data_requerimento=_to_date(row.get("Data_requerimento")),
         data_registro=_to_date(row.get("Data_Registro")),
         data_encerramento=data_enc,
-        status=str(row.get("Status_Requerimento") or "").strip(),
+        status=status_req,
         qtde_total_registrada=_to_float(row.get("Qtde_Total_Registrada")),
         valor_total_registrado=_to_float(row.get("Valor_Total_Registrado")),
         titulo_incentivado=_to_bool(row.get("Titulo_incentivado")),
