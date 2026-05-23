@@ -114,11 +114,28 @@ class TestFetchComCache:
         cached = json.loads((tmp_path / f"{cnpj_norm}.json").read_text())
         assert cached == payload
 
-    def test_404_retorna_none_sem_cachear(self, monkeypatch, tmp_path):
+    def test_404_retorna_none_com_cache_negativo(self, monkeypatch, tmp_path):
+        """D22-polish.13: 404/429 grava cache negativo (TTL curto) para
+        evitar que CNPJs que falham fiquem batendo API a cada request.
+
+        Antes do polish.13, miss não cacheava → 2ª chamada com 100 CNPJs
+        ruins gastava 7s em vão.
+        """
         cnpj_norm = "00000000000000"
-        monkeypatch.setattr(cnpj_mod, "_fetch_brasilapi", lambda c, **kw: None)
+        chamadas: list[str] = []
+        def fake(c, **kw):
+            chamadas.append(c)
+            return None
+        monkeypatch.setattr(cnpj_mod, "_fetch_brasilapi", fake)
+
+        # 1ª chamada bate API e cacheia o miss
         assert fetch_cadastro_cnpj(cnpj_norm) is None
-        assert not (tmp_path / f"{cnpj_norm}.json").exists()
+        assert (tmp_path / f"{cnpj_norm}.json").exists()
+        assert len(chamadas) == 1
+
+        # 2ª chamada usa cache negativo — nada de API
+        assert fetch_cadastro_cnpj(cnpj_norm) is None
+        assert len(chamadas) == 1
 
     def test_excecao_de_rede_silencia(self, monkeypatch):
         def boom(c, **kw):

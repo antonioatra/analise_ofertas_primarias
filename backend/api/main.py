@@ -158,19 +158,29 @@ def _ofertas_cvm() -> list[Oferta]:
         if not cvm_list:
             return []
         # D22-polish.9 — enriquece cada OfertaCVM com setor via BrasilAPI/CNAE.
-        # Cache em disco TTL 30d → primeira run gasta ~80s pra 200 CNPJs; depois
-        # quase instantâneo. Falhas individuais (rate-limit, CNPJ inválido)
-        # deixam o campo None sem derrubar o batch.
+        # D22-polish.13 — paralelizado com ThreadPoolExecutor (16 workers) +
+        # timeout global de 10s. Primeira run com cache CNPJ vazio era ~80s
+        # sequencial (200 ofertas × 0.4s) e estourava o timeout de 15s do
+        # frontend no /relatorio. Agora cabe em ~5-10s; o que não responder
+        # a tempo fica sem setor (oferta sai sem rótulo, batch não trava).
+        # Cache em disco TTL 30d amortiza para chamadas subsequentes.
         from backend.ingestion.connectors.cnpj import fetch_setor
-        for o in cvm_list:
-            if o.cnpj_emissor and o.setor is None:
-                try:
-                    setor, desc = fetch_setor(o.cnpj_emissor)
-                    if setor or desc:
-                        o.setor = setor
-                        o.cnae_descricao = desc
-                except Exception:  # noqa: BLE001 — best-effort
-                    pass
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+        alvos = [o for o in cvm_list if o.cnpj_emissor and o.setor is None]
+        if alvos:
+            with ThreadPoolExecutor(max_workers=16) as pool:
+                futuros = {pool.submit(fetch_setor, o.cnpj_emissor): o for o in alvos}
+                deadline = time.time() + 10.0  # budget total
+                for fut, o in futuros.items():
+                    restante = max(0.5, deadline - time.time())
+                    try:
+                        setor, desc = fut.result(timeout=restante)
+                        if setor or desc:
+                            o.setor = setor
+                            o.cnae_descricao = desc
+                    except (_Timeout, Exception):  # noqa: BLE001
+                        # Sem setor → oferta segue normal, sem pílula na UI.
+                        pass
         # D22h — Sessão SQLite passada ao mapper: quando há extração 'OK' do
         # prospecto (D22g) para o numero_requerimento, a Oferta sai com taxa
         # real + taxa_estimada=False. Sem registro → estimativa do D19.

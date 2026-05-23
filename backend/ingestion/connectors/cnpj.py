@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 BRASILAPI_URL = "https://brasilapi.com.br/api/cnpj/v1/{cnpj}"
 CACHE_DIR = Path("backend/data/cache/cnpj")
 TTL_DIAS = 30
+TTL_DIAS_MISS = 1  # cache negativo curto (rate-limit ou CNPJ não existe)
+_MISS_MARKER = "__miss__"  # marca interna num JSON pra distinguir miss de hit
 _CNPJ_RE = re.compile(r"\D")
 
 
@@ -150,7 +152,12 @@ def _fetch_brasilapi(cnpj_norm: str, timeout: float = 15.0) -> dict | None:
 
 
 def fetch_cadastro_cnpj(cnpj: str, *, forcar_download: bool = False) -> dict | None:
-    """Cadastro BrasilAPI com cache JSON em disco (TTL 30 dias).
+    """Cadastro BrasilAPI com cache JSON em disco.
+
+    Cache positivo: TTL 30 dias (CNAE muda raramente).
+    Cache negativo: TTL 1 dia (D22-polish.13 — antes não cacheava miss e cada
+    CNPJ que voltou 404/429 batia API toda vez, transformando a 2ª chamada
+    em ~7s mesmo "com cache").
 
     Retorna `None` para CNPJ vazio/inválido/sem cadastro/rate-limit. Caller
     deve tratar `None` como ausência de informação, não erro.
@@ -160,17 +167,35 @@ def fetch_cadastro_cnpj(cnpj: str, *, forcar_download: bool = False) -> dict | N
         return None
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = _cache_path(cnpj_norm)
+    # Cache positivo (TTL longo)
     if not forcar_download and _cache_valido(path):
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get(_MISS_MARKER):
+                # Cache negativo válido — pula API
+                return None
+            return data
+        except (OSError, json.JSONDecodeError):
+            pass
+    # Cache negativo — só vale se for recente (TTL_DIAS_MISS)
+    if not forcar_download and _cache_valido(path, ttl_dias=TTL_DIAS_MISS):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get(_MISS_MARKER):
+                return None
         except (OSError, json.JSONDecodeError):
             pass
     try:
         data = _fetch_brasilapi(cnpj_norm)
     except Exception as exc:  # noqa: BLE001 — degradação consciente
+        data = None
         logger.warning("fetch_cadastro_cnpj %s falhou: %s", cnpj_norm, exc)
-        return None
     if data is None:
+        # Grava cache negativo com TTL curto
+        try:
+            path.write_text(json.dumps({_MISS_MARKER: True}), encoding="utf-8")
+        except OSError:
+            pass
         return None
     try:
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
