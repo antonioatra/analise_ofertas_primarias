@@ -509,6 +509,19 @@ class EmissaoFII(BaseModel):
     segmento: str | None = None                      # "Logística" | "Recebíveis" | ...
     isin: str | None = None                          # do informe mensal (proxy de ticker)
 
+    # D22-polish.8 — Decomposição da carteira via inf_mensal_fii_ativo_passivo
+    # (CVM). Frações sobre `Total_Investido`. Soma <1 quando o restante cai em
+    # "outros" (CEPAC, derivativos, etc.). `None` quando o FII ainda não publicou
+    # informe (1ª emissão de fundo novo).
+    pct_tijolo: float | None = None                  # Direitos_Bens_Imoveis + Outros_Direitos_Reais
+    pct_papel: float | None = None                   # CRI + CRA + Debêntures + LCI/LCA/LIG + NP
+    pct_fof: float | None = None                     # FII + FIP + FDIC + Fundo_Acoes + Outras_Cotas_FI
+    pct_caixa: float | None = None                   # Disponibilidades + Tit_Publicos + Tit_Privados + Fundos_RF
+    # Segmento inferido da composição (fallback quando Segmento_Atuacao curado
+    # estiver ausente ou conflitar). Decisão de regra: ≥60% tijolo→"Tijolo";
+    # ≥60% papel→"Recebíveis"; ≥40% FoF→"Fundo de Fundos"; senão "Híbrido".
+    segmento_inferido: str | None = None
+
 
 class CriterioScore(BaseModel):
     """Payload auditável de um critério de scoring.

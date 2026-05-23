@@ -114,6 +114,76 @@ class InfoMensalFII:
         return out
 
 
+# ============================================================
+# Decomposição da carteira — D22-polish.8
+# ============================================================
+
+# Colunas do CSV `inf_mensal_fii_ativo_passivo_<ANO>` agrupadas por categoria.
+# `Direitos_Bens_Imoveis` já é total agregado dos imóveis (Terrenos +
+# Imoveis_* já são subcategorias dele) — não somar de novo.
+_COLS_TIJOLO = ("Direitos_Bens_Imoveis", "Outros_Direitos_Reais")
+_COLS_PAPEL = (
+    "CRI", "CRI_CRA", "Letras_Hipotecarias", "LCI", "LCI_LCA", "LIG",
+    "Debentures", "Notas_Promissorias", "CEPAC",
+)
+_COLS_FOF = ("FII", "FIP", "FDIC", "Fundo_Acoes", "Outras_Cotas_FI")
+_COLS_CAIXA = (
+    "Disponibilidades", "Titulos_Publicos", "Titulos_Privados", "Fundos_Renda_Fixa",
+)
+
+
+def _soma_colunas(row, cols: tuple[str, ...]) -> float:
+    total = 0.0
+    for c in cols:
+        v = row.get(c)
+        if pd.notna(v):
+            try:
+                total += float(v)
+            except (TypeError, ValueError):
+                pass
+    return total
+
+
+def _fracoes_carteira(row) -> dict | None:
+    """Calcula % tijolo/papel/FoF/caixa sobre Total_Investido + segmento_inferido.
+
+    Retorna `None` se Total_Investido faltar/for zero (FII sem patrimônio
+    publicado, raro mas acontece em meses de boot do fundo).
+    """
+    total = row.get("Total_Investido")
+    if not pd.notna(total):
+        return None
+    try:
+        total_f = float(total)
+    except (TypeError, ValueError):
+        return None
+    if total_f <= 0:
+        return None
+
+    tijolo = _soma_colunas(row, _COLS_TIJOLO) / total_f
+    papel = _soma_colunas(row, _COLS_PAPEL) / total_f
+    fof = _soma_colunas(row, _COLS_FOF) / total_f
+    caixa = _soma_colunas(row, _COLS_CAIXA) / total_f
+
+    # Inferência simples de segmento (regra D22-polish.8 §9).
+    if tijolo >= 0.60:
+        seg = "Tijolo"
+    elif papel >= 0.60:
+        seg = "Recebíveis"
+    elif fof >= 0.40:
+        seg = "Fundo de Fundos"
+    else:
+        seg = "Híbrido"
+
+    return {
+        "pct_tijolo": round(tijolo, 4),
+        "pct_papel": round(papel, 4),
+        "pct_fof": round(fof, 4),
+        "pct_caixa": round(caixa, 4),
+        "segmento_inferido": seg,
+    }
+
+
 def _processar_csvs(zip_path: Path) -> InfoMensalFII:
     """Lê os 3 CSVs (complemento + geral + ativo_passivo) e devolve dict por CNPJ.
 
@@ -150,13 +220,24 @@ def _processar_csvs(zip_path: Path) -> InfoMensalFII:
     df_geral_last = _ultimo_por_cnpj(df_geral)
     df_ap_last = _ultimo_por_cnpj(df_ap)
 
-    # Index ativo_passivo por CNPJ para lookup O(1) de Taxa_Administracao_Pagar.
-    ap_por_cnpj: dict[str, float] = {}
+    # Index ativo_passivo por CNPJ. Pega Taxa_Administracao_Pagar (proxy
+    # de taxa adm anual) E a decomposição da carteira em fatias agregadas
+    # (tijolo / papel / FoF / caixa) — D22-polish.8.
+    ap_por_cnpj: dict[str, dict] = {}
     for _, row in df_ap_last.iterrows():
         cnpj = str(row.get("CNPJ_Fundo_Classe") or "").strip()
+        if not cnpj:
+            continue
+        info_ap: dict = {}
         ta_pagar = row.get("Taxa_Administracao_Pagar")
-        if cnpj and pd.notna(ta_pagar):
-            ap_por_cnpj[cnpj] = float(ta_pagar)
+        if pd.notna(ta_pagar):
+            info_ap["taxa_adm_pagar"] = float(ta_pagar)
+        # Frações da carteira (Total_Investido como denominador).
+        frac = _fracoes_carteira(row)
+        if frac is not None:
+            info_ap.update(frac)
+        if info_ap:
+            ap_por_cnpj[cnpj] = info_ap
 
     dados: dict[str, dict] = {}
     for _, row in df_comp_last.iterrows():
@@ -169,8 +250,10 @@ def _processar_csvs(zip_path: Path) -> InfoMensalFII:
         dy_mes = row.get("Percentual_Dividend_Yield_Mes")
         # Taxa de adm anualizada via proxy (Taxa_Administracao_Pagar/PL)*12.
         ta_anual: float | None = None
-        if pd.notna(pl) and float(pl) > 0 and cnpj in ap_por_cnpj:
-            ta_anual = ap_por_cnpj[cnpj] / float(pl) * 12.0 * 100.0
+        ap_info = ap_por_cnpj.get(cnpj, {})
+        ta_pagar = ap_info.get("taxa_adm_pagar")
+        if pd.notna(pl) and float(pl) > 0 and ta_pagar is not None:
+            ta_anual = ta_pagar / float(pl) * 12.0 * 100.0
             # Filtra erros de schema/preenchimento (taxa contratual > 5%a.a. ou negativa).
             if not (0.0 < ta_anual < 5.0):
                 ta_anual = None
@@ -182,6 +265,12 @@ def _processar_csvs(zip_path: Path) -> InfoMensalFII:
             # DY mensal: CSV publica em fração (0.006408 = 0.64% mensal) — multiplica por 100 para % display.
             "dy_mensal_pct": float(dy_mes) * 100.0 if pd.notna(dy_mes) else None,
             "data_referencia": row["Data_Referencia"].date().isoformat(),
+            # D22-polish.8 — decomposição agregada da carteira (4 fatias + inferido).
+            "pct_tijolo": ap_info.get("pct_tijolo"),
+            "pct_papel": ap_info.get("pct_papel"),
+            "pct_fof": ap_info.get("pct_fof"),
+            "pct_caixa": ap_info.get("pct_caixa"),
+            "segmento_inferido": ap_info.get("segmento_inferido"),
         }
 
     for _, row in df_geral_last.iterrows():

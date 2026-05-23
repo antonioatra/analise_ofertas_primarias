@@ -98,6 +98,12 @@ def mapear(
     taxa_adm = info.get("taxa_adm_anual_pct") if info else None
     segmento = info.get("segmento") if info else None
     isin = info.get("isin") if info else None
+    # D22-polish.8 — decomposição da carteira (ativo_passivo).
+    pct_tijolo = info.get("pct_tijolo") if info else None
+    pct_papel = info.get("pct_papel") if info else None
+    pct_fof = info.get("pct_fof") if info else None
+    pct_caixa = info.get("pct_caixa") if info else None
+    segmento_inferido = info.get("segmento_inferido") if info else None
 
     numero_emissao = _inferir_numero_emissao(
         cvm.nome_emissor, listado, csv_emissao=cvm.numero_emissao_csv,
@@ -142,6 +148,12 @@ def mapear(
         tipo_requerimento=cvm.tipo_requerimento,
         segmento=segmento,
         isin=isin,
+        # D22-polish.8
+        pct_tijolo=pct_tijolo,
+        pct_papel=pct_papel,
+        pct_fof=pct_fof,
+        pct_caixa=pct_caixa,
+        segmento_inferido=segmento_inferido,
     )
 
 

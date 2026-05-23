@@ -523,6 +523,13 @@ export interface EmissaoFII {
   // Enriquecimento Informe Mensal Estruturado.
   segmento: string | null;
   isin: string | null;
+  // D22-polish.8 — Decomposição da carteira (ativo_passivo CSV).
+  // Frações sobre Total_Investido; null para FII sem informe publicado.
+  pct_tijolo?: number | null;
+  pct_papel?: number | null;
+  pct_fof?: number | null;
+  pct_caixa?: number | null;
+  segmento_inferido?: string | null;
 }
 
 // ============================================================
