@@ -1053,7 +1053,9 @@ def get_emissoes_fii(
     apenas_listados: bool = Query(
         default=False, description="Apenas FIIs já listados (com VP no informe mensal)"
     ),
-    limit: int = Query(default=50, ge=1, le=200),
+    # D22-polish.14: cap subido de 200→300 pra acompanhar `_emissoes_fii_cvm`
+    # (que traz universo real de ~160 emissões em distribuição).
+    limit: int = Query(default=50, ge=1, le=300),
 ):
     """Lista emissões primárias de cotas de FII (CVM R160 Anexo C).
 

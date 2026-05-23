@@ -39,7 +39,8 @@ export default function EmissoesFIIPage() {
     const ctrl = new AbortController();
     (async () => {
       try {
-        const r = await fetchEmissoesFII({ limit: 100 }, ctrl.signal);
+        // D22-polish.14 — universo real em distribuição é ~160 emissões; antes 100 cortava.
+        const r = await fetchEmissoesFII({ limit: 300 }, ctrl.signal);
         setEmissoes(r.emissoes);
         setFonte(r.fonte);
       } catch (err) {
