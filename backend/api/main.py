@@ -149,6 +149,20 @@ def _ofertas_cvm() -> list[Oferta]:
         )
         if not cvm_list:
             return []
+        # D22-polish.9 — enriquece cada OfertaCVM com setor via BrasilAPI/CNAE.
+        # Cache em disco TTL 30d → primeira run gasta ~80s pra 200 CNPJs; depois
+        # quase instantâneo. Falhas individuais (rate-limit, CNPJ inválido)
+        # deixam o campo None sem derrubar o batch.
+        from backend.ingestion.connectors.cnpj import fetch_setor
+        for o in cvm_list:
+            if o.cnpj_emissor and o.setor is None:
+                try:
+                    setor, desc = fetch_setor(o.cnpj_emissor)
+                    if setor or desc:
+                        o.setor = setor
+                        o.cnae_descricao = desc
+                except Exception:  # noqa: BLE001 — best-effort
+                    pass
         # D22h — Sessão SQLite passada ao mapper: quando há extração 'OK' do
         # prospecto (D22g) para o numero_requerimento, a Oferta sai com taxa
         # real + taxa_estimada=False. Sem registro → estimativa do D19.

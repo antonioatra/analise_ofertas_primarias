@@ -184,6 +184,13 @@ class OfertaCVM(BaseModel):
     tipo_requerimento: str | None = None             # rito ("OPD Aut Profissional - sem bookbuilding", ...)
     numero_emissao_csv: int | None = None            # campo `Emissao` do CSV (55% em FII; prioridade sobre regex)
 
+    # D22-polish.9 — Setor do emissor via CNAE (Receita Federal / BrasilAPI).
+    # `setor` é o rótulo curado da tabela CNAE_SETOR (Energia / Imobiliário /
+    # Agronegócio / Financeiro / ...). `cnae_descricao` é a descrição literal
+    # do CNAE primário (mais granular, útil para tooltip).
+    setor: str | None = None
+    cnae_descricao: str | None = None
+
 
 # ============================================================
 # Ofertas Primárias
@@ -363,6 +370,12 @@ class Oferta(BaseModel):
     # selo "✔ Taxa do prospecto · pg N".
     taxa_trecho: str | None = None
     taxa_pagina: int | None = None
+
+    # D22-polish.9 — Setor amplo do emissor (Energia / Imobiliário / Agronegócio
+    # / etc.) inferido do CNAE primário via BrasilAPI. `cnae_descricao` é a
+    # descrição granular original — UI mostra como tooltip.
+    setor: str | None = None
+    cnae_descricao: str | None = None
 
     # D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
     # Distinta da taxa/indexador (esses ficam no prospecto). Preenchimento

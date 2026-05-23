@@ -237,6 +237,9 @@ def mapear(
         custodiante=cvm.custodiante,
         escriturador=cvm.escriturador,
         site_emissor=cvm.endereco_emissor_url,
+        # D22-polish.9
+        setor=cvm.setor,
+        cnae_descricao=cvm.cnae_descricao,
     )
 
 
@@ -384,6 +387,9 @@ def _oferta_de_extracao(
         custodiante=cvm.custodiante,
         escriturador=cvm.escriturador,
         site_emissor=cvm.endereco_emissor_url,
+        # D22-polish.9
+        setor=cvm.setor,
+        cnae_descricao=cvm.cnae_descricao,
     )
 
 

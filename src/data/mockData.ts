@@ -218,6 +218,12 @@ export interface Oferta {
   taxa_trecho?: string | null;
   taxa_pagina?: number | null;
 
+  // D22-polish.9 — Setor amplo do emissor (Energia / Imobiliário / Agro / etc.)
+  // via CNAE da Receita Federal (BrasilAPI). `cnae_descricao` é o texto literal
+  // do CNAE primário — útil em tooltip.
+  setor?: string | null;
+  cnae_descricao?: string | null;
+
   // D22b — Estrutura da oferta vinda do R160 (fonte: CVM Resolução 160).
   // Distinto de `lastro` (Lastro Decoder estruturado, mock-only): aqui é o
   // texto livre do campo correspondente do CSV oficial. UI esconde quando

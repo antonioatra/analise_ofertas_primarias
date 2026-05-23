@@ -428,6 +428,8 @@ function ComparePageContent() {
 // e o bloco inteiro quando todas estão vazias.
 function EstruturaR160Comparada({ a, b }: { a: Oferta; b: Oferta }) {
   const linhas: { label: string; a: string | null | undefined; b: string | null | undefined }[] = [
+    { label: 'Setor do emissor', a: a.setor, b: b.setor },  // D22-polish.9
+    { label: 'CNAE primário', a: a.cnae_descricao, b: b.cnae_descricao },
     { label: 'Tipo de lastro', a: a.tipo_lastro, b: b.tipo_lastro },
     { label: 'Lastro (descrição)', a: a.lastro_descricao, b: b.lastro_descricao },
     { label: 'Garantias', a: a.garantias, b: b.garantias },

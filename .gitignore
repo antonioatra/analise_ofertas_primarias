@@ -82,5 +82,8 @@ backend/data/pdfs/
 _docs/d22f_cobertura_*.csv
 _docs/d22h_extracao_*.csv
 
+# Cache local do conector BrasilAPI/CNPJ (D22-polish.9) — regenerável.
+backend/data/cache/cnpj/
+
 # Claude Code local config
 .claude/

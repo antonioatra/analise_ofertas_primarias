@@ -263,7 +263,24 @@ export default function ScreenerPage() {
                       style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: 'var(--primary)' }}
                     />
                   </td>
-                  <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{o.instituicao} <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span></td>
+                  <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                    {o.instituicao}
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span>
+                    {o.setor && (
+                      // D22-polish.9 — Pílula de setor (BrasilAPI/CNAE).
+                      <span
+                        title={o.cnae_descricao ?? `Setor inferido do CNAE primário (Receita Federal)`}
+                        style={{
+                          display: 'inline-block', marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 9999, fontSize: 10, fontWeight: 600,
+                          color: 'var(--text-secondary)', background: 'var(--background)',
+                          border: '1px solid var(--border)', cursor: 'help',
+                        }}
+                      >
+                        {o.setor}
+                      </span>
+                    )}
+                  </td>
                   <td>{o.produto}</td>
                   <td style={{ fontFamily: "'Space Grotesk'" }}>
                     {o.taxa}{o.unidade}

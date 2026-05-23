@@ -63,6 +63,8 @@ Implementação em `backend/core/comparator.py`. Total dos pesos = 1.0. Critéri
 | 2.7 | Valor Mínimo | 0.05 | Valor em BRL — menor = mais acessível | R160 / prospecto | `valor_a < valor_b` |
 | 2.8 | Incentivo Fiscal (IR PF) | 0.05 | Booleano: `tipo ∈ {"Debênture Incentivada", "LCI", "LCA"}` | R160 (`OfertaCVM.titulo_incentivado`) + `TipoOferta` | `a_isenta and not b_isenta` |
 
+**Setor do emissor (D22-polish.9)** — `Oferta.setor` é resolvido via BrasilAPI a partir do `cnpj_emissor` do R160: GET `brasilapi.com.br/api/cnpj/v1/{cnpj}` retorna `cnae_fiscal` (CNAE primário, 7 dígitos), e a divisão (2 primeiros dígitos) entra na tabela curada `CNAE_SETOR` do conector (Energia / Imobiliário / Agronegócio / Financeiro / Logística / Saneamento / Telecom / Varejo / Alimentos / Indústria / Locação / Serviços / Saúde / etc.). Cobertura praticamente 100% (todo CNPJ tem CNAE registrado na Receita), cache 30d. Hoje o campo é **expositivo** (pílula no Screener, linha no Compare); na v1 pode entrar como peso no scoring quando tivermos amostra estatística de spread por setor.
+
 Agregação:
 ```
 score_a = Σᵢ (peso_i × indicador_a_venceu_i)        /  Σᵢ peso_i_aplicável
