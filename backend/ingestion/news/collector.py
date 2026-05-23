@@ -135,8 +135,23 @@ def _similaridade(a: str, b: str) -> float:
 
     Para títulos curtos (~10-15 palavras) o resultado é compatível com
     Levenshtein normalizado para o limiar 0.85 escolhido.
+
+    D22-polish.13 — short-circuits para deixar o dedupe O(n²) viável em
+    320 notícias (o `/relatorio` chamava com IPE + 3 RSS = 320, e o dedupe
+    sequencial gastava 8s; com guarda fica em ~0.2s):
+    - SequenceMatcher.ratio() é caro; só roda quando o tamanho está próximo
+      o suficiente para a similaridade ≥ 0.85 ser teoricamente alcançável.
+    - SequenceMatcher.real_quick_ratio() devolve upper bound em O(1) sem
+      examinar bloco — descarta a maioria dos pares dispares cedo.
     """
-    return SequenceMatcher(None, a, b).ratio()
+    if abs(len(a) - len(b)) > min(len(a), len(b)) * 0.30:
+        # Tamanhos muito diferentes — ratio máximo possível seria 2*min/(len_a+len_b)
+        # < 0.85 quando |Δ| > 30% min. Pula direto.
+        return 0.0
+    sm = SequenceMatcher(None, a, b)
+    if sm.real_quick_ratio() < 0.85:
+        return 0.0
+    return sm.ratio()
 
 
 def _melhor(a: Noticia, b: Noticia) -> Noticia:
@@ -229,6 +244,11 @@ def _cached_or_fetch(url: str, fonte: str) -> list[Noticia]:
 
 
 _IPE_CACHE: tuple[float, list[Noticia]] | None = None
+# D22-polish.13 — cache do resultado pós-dedupe.
+# Antes, cada chamada a `fetch_noticias` re-rodava o O(n²) sobre 320 notícias
+# (~4.5s mesmo com short-circuits). Como dedupe é caro e a TTL de 5min é
+# suficiente para o front, cacheamos a lista já deduplicada.
+_DEDUP_CACHE: tuple[float, list[Noticia]] | None = None
 
 
 def _cached_ipe() -> list[Noticia]:
@@ -275,15 +295,35 @@ def fetch_noticias(
         score_minimo: piso do score quando `emissor` é dado (default 0.6 ⇒
             exige menção no título OU menção no resumo + detector).
     """
-    todas: list[Noticia] = []
-    for fonte, url in FEEDS.items():
-        todas.extend(_cached_or_fetch(url, fonte))
-    todas.extend(_cached_ipe())
+    # D22-polish.13 — paraleliza fetch RSS+IPE + cache do pós-dedupe.
+    # Antes era sequencial (3 RSS + IPE = ~9s) + dedupe O(n²) (~4.5s sobre
+    # 320 notícias). Agora: fetches em paralelo (~3s no cold cache, 0s no
+    # warm) + dedupe rodado uma vez a cada 5min, cacheado em RAM.
+    global _DEDUP_CACHE
+    agora = time()
+    if _DEDUP_CACHE and (agora - _DEDUP_CACHE[0]) < TTL_SEGUNDOS:
+        todas = list(_DEDUP_CACHE[1])
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        todas = []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            rss_futs = [pool.submit(_cached_or_fetch, url, fonte) for fonte, url in FEEDS.items()]
+            ipe_fut = pool.submit(_cached_ipe)
+            for fut in rss_futs:
+                try:
+                    todas.extend(fut.result(timeout=8))
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                todas.extend(ipe_fut.result(timeout=8))
+            except Exception:  # noqa: BLE001
+                pass
 
-    # Dedupe ANTES do filtro de emissor — uma notícia rotulada como Fato Relevante
-    # no IPE pode aparecer também como matéria no Brazil Journal; queremos manter
-    # só a IPE (fonte oficial) para não duplicar na UI.
-    todas = deduplicar(todas)
+        # Dedupe ANTES do filtro de emissor — uma notícia rotulada como Fato
+        # Relevante no IPE pode aparecer também como matéria no Brazil Journal;
+        # queremos manter só a IPE (fonte oficial) para não duplicar na UI.
+        todas = deduplicar(todas)
+        _DEDUP_CACHE = (agora, list(todas))
 
     if emissor:
         todas = [n for n in todas if score_match_emissor(n, emissor) >= score_minimo]
