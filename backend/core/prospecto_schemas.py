@@ -110,7 +110,7 @@ class TermosOfertaRF(BaseModel):
 
     garantias_resumo: str | None = Field(
         None,
-        max_length=500,
+        max_length=2000,
         description=(
             "Resumo livre (até 500 caracteres) das garantias reais e "
             "fidejussórias da emissão. Ex.: alienação fiduciária, fiança, "
@@ -119,7 +119,7 @@ class TermosOfertaRF(BaseModel):
     )
     lastro_descricao: str | None = Field(
         None,
-        max_length=500,
+        max_length=2000,
         description=(
             "Para CRI/CRA: descrição do lastro (devedor, setor, "
             "concentração). Para Debênture: deixe None."
@@ -135,7 +135,7 @@ class TermosOfertaRF(BaseModel):
     )
     trecho_da_taxa: str | None = Field(
         None,
-        max_length=300,
+        max_length=2000,
         description=(
             "Citação EXATA do PDF (até 300 caracteres) que contém a taxa. "
             "Não parafraseie."
@@ -168,7 +168,7 @@ class TermosEmissaoFII(BaseModel):
     )
     politica_distribuicao: str | None = Field(
         None,
-        max_length=300,
+        max_length=2000,
         description=(
             "Política de distribuição de rendimentos (frequência + "
             "percentual mínimo). Ex.: 'mensal, 95% do lucro caixa semestral'."
@@ -205,8 +205,119 @@ class TermosEmissaoFII(BaseModel):
     )
     trecho_da_taxa_adm: str | None = Field(
         None,
-        max_length=300,
+        max_length=2000,
         description=(
             "Citação EXATA do trecho com a taxa de administração."
+        ),
+    )
+
+
+# ============================================================
+# RV — IPO, Follow-on, Re-IPO
+# ============================================================
+
+class TermosOfertaRV(BaseModel):
+    """Termos extraídos de um prospecto de oferta primária de renda variável.
+
+    Foco analítico (feedback assessor 23/05): faixa indicativa, diluição,
+    lock-up de controladores, lote suplementar/adicional, destinação dos
+    recursos. Esses campos NÃO estão no R160 — só no prospecto preliminar.
+    """
+
+    preco_minimo: float | None = Field(
+        None,
+        description=(
+            "Limite inferior da faixa indicativa do bookbuilding, em reais. "
+            "Exemplo: 'R$ 18,00 a R$ 22,00 por ação' → 18.0."
+        ),
+    )
+    preco_maximo: float | None = Field(
+        None,
+        description=(
+            "Limite superior da faixa indicativa, em reais. "
+            "Exemplo: 'R$ 18,00 a R$ 22,00 por ação' → 22.0."
+        ),
+    )
+    preco_definido: float | None = Field(
+        None,
+        description=(
+            "Preço por ação fixado APÓS o bookbuilding (suplemento ao "
+            "prospecto preliminar). Se ainda não houver, devolva null."
+        ),
+    )
+
+    lockup_meses: int | None = Field(
+        None,
+        description=(
+            "Prazo de lock-up dos controladores em meses (180 dias = 6 meses). "
+            "Exemplos: '180 dias' → 6; '12 meses' → 12. "
+            "Se houver múltiplos prazos (controlador vs administradores), "
+            "use o do CONTROLADOR."
+        ),
+    )
+    qtd_acoes_existentes: float | None = Field(
+        None,
+        description=(
+            "Quantidade de ações em circulação ANTES da oferta primária "
+            "(capital social pré-oferta). Usado para calcular diluição. "
+            "Exemplo: '850.000.000 ações' → 850_000_000.0."
+        ),
+    )
+    free_float_pos_pct: float | None = Field(
+        None,
+        description=(
+            "Free float (ações em circulação fora dos controladores) APÓS "
+            "a oferta, em %. Exemplo: '25,3%' → 25.3."
+        ),
+    )
+
+    lote_suplementar_pct: float | None = Field(
+        None,
+        description=(
+            "Lote suplementar (greenshoe) em % do volume base. "
+            "Exemplo: 'até 15%' → 15.0."
+        ),
+    )
+    lote_adicional_pct: float | None = Field(
+        None,
+        description=(
+            "Lote adicional (hot issue) em % do volume base. "
+            "Exemplo: 'até 20%' → 20.0."
+        ),
+    )
+
+    destinacao_recursos: str | None = Field(
+        None,
+        max_length=2000,
+        description=(
+            "Resumo livre (até 600 caracteres) da destinação dos recursos "
+            "captados. Ex.: 'expansão de capacidade, desalavancagem, M&A'. "
+            "Preserve as porcentagens quando estiverem no texto."
+        ),
+    )
+
+    coordenador_lider: str | None = Field(
+        None,
+        description="Nome do coordenador líder da oferta.",
+    )
+    coordenadores_demais: list[str] = Field(
+        default_factory=list,
+        description="Demais coordenadores listados na capa do prospecto.",
+    )
+
+    # --- Auditabilidade ---
+    pagina_dos_termos: int | None = Field(
+        None,
+        description=(
+            "Página do PDF (1-indexada) em que aparece a faixa indicativa "
+            "ou o bloco de termos principal."
+        ),
+    )
+    trecho_dos_termos: str | None = Field(
+        None,
+        max_length=2000,
+        description=(
+            "Citação EXATA do PDF (até 300 caracteres) com a faixa "
+            "indicativa de preço. Não parafraseie."
         ),
     )

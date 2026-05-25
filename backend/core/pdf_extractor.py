@@ -131,6 +131,28 @@ TERMOS_FII = (
     r"investimento mínimo",
 )
 
+# RV — IPO/Follow-on/Re-IPO. Termos cobrem a faixa indicativa, lock-up,
+# diluição, lote suplementar/adicional e destinação dos recursos.
+TERMOS_RV = (
+    r"faixa indicativa",
+    r"faixa de preço",
+    r"preço por aç(ão|ao)",
+    r"bookbuilding",
+    r"procedimento de bookbuilding",
+    r"lock[-\s]?up",
+    r"diluiç(ão|ao)",
+    r"capital social",
+    r"free float",
+    r"aç(ões|oes) em circulaç(ão|ao)",
+    r"lote suplementar",
+    r"greenshoe",
+    r"lote adicional",
+    r"hot issue",
+    r"destinaç(ão|ao) dos recursos",
+    r"uso dos recursos",
+    r"recursos ser(ã|a)o destinados",
+)
+
 # Quantas páginas no top do ranking devolver. 12 cabia no contexto 128k, mas o
 # free tier da Groq tem TPM de 12k em `llama-3.3-70b-versatile` (descoberto em
 # D22h.9 no batch real — 12 páginas pesavam ~18k tokens, dava 413). 6 cobre os
@@ -156,7 +178,13 @@ def selecionar_paginas_termos(
     Mantém a ordem original (1, 2, 3, …) — o LLM lê coerente. Páginas
     sem nenhum hit ficam fora.
     """
-    termos = TERMOS_RF if tipo.lower() == "rf" else TERMOS_FII
+    tipo_norm = tipo.lower()
+    if tipo_norm == "fii":
+        termos = TERMOS_FII
+    elif tipo_norm == "rv":
+        termos = TERMOS_RV
+    else:
+        termos = TERMOS_RF
     regex = re.compile("|".join(termos), flags=re.IGNORECASE)
 
     ranqueadas: list[tuple[int, int, PaginaPDF]] = []  # (-hits, numero, pagina) para sort

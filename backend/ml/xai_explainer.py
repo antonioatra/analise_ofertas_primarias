@@ -510,24 +510,39 @@ def explain_oferta_rv(
     if sent_driver is not None:
         drivers.append(sent_driver)
 
-    # Residual fecha a soma com uma âncora de atratividade qualitativa.
-    # Heurística enquanto o agregador R160 não estiver plugado: IPO=55
-    # (neutro, listagem nova), Follow-on=60 (já listada → menos incerteza).
-    # Quando vier o score 0-100 real, basta trocar a âncora.
+    # Saldo qualitativo por tipo (IPO=55 vs Follow-on=60). Antes esse residual
+    # era `ancora - soma_drivers` (absorvia toda variação dos drivers → todo
+    # Follow-on saía 60 pts, todo IPO 55, mesmo com tamanho/coordenador
+    # diferentes). Quando há distribuições reais, o residual vira saldo
+    # FIXO por tipo (ancora - base) e os drivers livremente movimentam o
+    # total; quando não há, mantém o comportamento legado de fechar na
+    # âncora (sem dados, drivers são todos 0 mesmo).
     ancora = 60.0 if oferta.tipo_oferta == "Follow-on" else 55.0
 
-    soma_drivers = sum(
-        d.impacto * (1 if d.tipo in ("base", "adicao") else -1) for d in drivers
-    )
-    residual_signed = ancora - soma_drivers
-    drivers.append(_signed_driver(
-        fator="Idiossincrasias do emissor (residual)",
-        signed_pp=residual_signed,
-        explicacao=(
+    tem_distribuicoes_reais = bool(vol_dist) or bool(coord_dist)
+    if tem_distribuicoes_reais:
+        residual_signed = ancora - _ATRATIVIDADE_BASE  # saldo fixo +5/+10 pts
+        explicacao_residual = (
+            f"Saldo qualitativo de tipo ({oferta.tipo_oferta} = {ancora:.0f} pts "
+            f"de âncora). Drivers acima movimentam o total a partir daí. "
+            "Condições do prospecto, equity story e prêmio de escassez ainda "
+            "não capturados por drivers explícitos."
+        )
+    else:
+        soma_drivers = sum(
+            d.impacto * (1 if d.tipo in ("base", "adicao") else -1) for d in drivers
+        )
+        residual_signed = ancora - soma_drivers
+        explicacao_residual = (
             f"Saldo que ajusta a soma à âncora de atratividade ({ancora:.0f} pts "
             f"— tipo {oferta.tipo_oferta}): condições do prospecto, narrativa "
             "do equity story e prêmio de escassez não capturados pelos drivers anteriores."
-        ),
+        )
+
+    drivers.append(_signed_driver(
+        fator="Idiossincrasias do emissor (residual)",
+        signed_pp=residual_signed,
+        explicacao=explicacao_residual,
         confianca="baixa",
     ))
 

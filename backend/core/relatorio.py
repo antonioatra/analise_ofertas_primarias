@@ -140,9 +140,11 @@ def _construir_contexto(
 
     linhas.append("\n## Top Ofertas RF")
     for o in top_rf[:8]:
+        # Omite rating quando 'n/d' pra não vazar o placeholder no prompt LLM.
+        rating_seg = f" · rating {o.rating}" if o.rating and o.rating != "n/d" else ""
         linhas.append(
             f"- {o.id} {o.emissor} ({o.tipo}) {o.indexador} {o.taxa}{o.unidade} · "
-            f"{o.prazo_label} · rating {o.rating} · score {o.score_oportunidade} · "
+            f"{o.prazo_label}{rating_seg} · score {o.score_oportunidade} · "
             f"veredito {o.veredito}"
         )
 
@@ -323,7 +325,29 @@ def gerar_relatorio(
         rf_filtradas = [o for o in rf_filtradas if o.indexador == filtros.indexador]
 
     rf_filtradas.sort(key=lambda o: o.score_oportunidade, reverse=True)
-    top_rf = rf_filtradas[:10]
+    # Dedupe — a heurística de taxa estimada é determinística por (tipo,
+    # indexador), então 5 CRIs sem prospecto saem TODOS com IPCA+ 0.85% e
+    # score idêntico. No Top 10 isso vira 5 linhas iguais variando só o
+    # emissor. Mantém 1 representativa por bucket (tipo, indexador, taxa)
+    # quando estimada; ofertas com prospecto extraído (taxa_estimada=False)
+    # mantém individualidade pois a taxa é a real do filing.
+    top_rf: list[Oferta] = []
+    bucket_estimadas: set[tuple[str, str, float, str]] = set()
+    emissor_real: set[tuple[str, float, str]] = set()
+    for o in rf_filtradas:
+        if o.taxa_estimada:
+            chave = (o.tipo, o.indexador, o.taxa, o.unidade)
+            if chave in bucket_estimadas:
+                continue
+            bucket_estimadas.add(chave)
+        else:
+            chave_r = (o.emissor.strip().upper(), o.taxa, o.unidade)
+            if chave_r in emissor_real:
+                continue
+            emissor_real.add(chave_r)
+        top_rf.append(o)
+        if len(top_rf) >= 10:
+            break
 
     top_rv = list(todas_ofertas_rv) if filtros.incluir_rv else []
     top_rv = top_rv[:5]

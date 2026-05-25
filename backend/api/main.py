@@ -54,6 +54,7 @@ from backend.core.models import (
     OfertaCVM,
     OfertaRV,
     PontoCurvaDI,
+    PosicionamentoCurva,
     PrecoSecundario,
     RelatorioAnalitico,
     TipoOferta,
@@ -100,6 +101,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def _prewarm_caches() -> None:
+    """Pré-aquece caches em thread separada — evita cold start de 50s
+    na primeira chamada do `/xai` RV (que depende de `_distribuicoes_rv`
+    que faz `fetch_ofertas_rv_cvm` 24m). Sem isto, o frontend abortaria
+    em 60s nas primeiras visitas ao Raio-X RV após restart do uvicorn.
+
+    Não bloqueia o boot — fica em background pra `--reload` continuar ágil.
+    """
+    import threading
+    def _warm() -> None:
+        try:
+            _distribuicoes_rv()  # popula _DIST_RV_CACHE
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("prewarm RV falhou: %s", exc)
+    threading.Thread(target=_warm, daemon=True, name="prewarm-rv").start()
 
 # Cache em memória das ofertas RF, com duas variantes (D19 — Elevação a CVM real):
 #
@@ -386,8 +406,18 @@ def get_insights(request: Request):
         if eventos_reais:
             cenario = cenario.model_copy(update={"eventos_proximos": eventos_reais})
 
+    # Resumo do termômetro derivado de curva DI viva + macro real (substitui
+    # comentário mock fixo "Curva DI sinaliza expectativa de manutenção...").
+    curva_viva = _curva_di_viva()
+    if not demo and snap is not None:
+        cenario = cenario.model_copy(update={
+            "termometro": cenario.termometro.model_copy(update={
+                "resumo_ia": _resumo_termometro_dinamico(snap, curva_viva),
+            }),
+        })
+
     fonte: Literal["bcb_real", "mock_demo"] = "bcb_real" if snap is not None else "mock_demo"
-    return InsightsResponse(cenario=cenario, curva_di=gerar_curva_di(), fonte_macro=fonte)
+    return InsightsResponse(cenario=cenario, curva_di=curva_viva, fonte_macro=fonte)
 
 
 # ============================================================
@@ -484,6 +514,9 @@ class XAIResponse(BaseModel):
     fonte_sintese: Literal["groq", "mock_demo"]
     # D14 — coordenador líder + sindicato exibidos no Raio-X (None se ausente)
     coordenadores: CoordenadorSindicato | None = None
+    # R2-pos — posicionamento da oferta na curva DI (substitui histórico stub
+    # em ofertas primárias CVM, que não têm secundário ainda).
+    posicionamento_curva: PosicionamentoCurva | None = None
 
 
 PROMPT_SINTESE_RAIOX = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
@@ -502,6 +535,142 @@ Veredito do screener: {veredito}
 Prêmio sobre secundário: {premio_bps} bps
 
 # Síntese (2-3 frases):"""
+
+
+# R2-pos — Posicionamento da oferta na curva DI ============================
+
+# Códigos B3 de mês (DI1<letra><ano2dig>) — F=Jan, G=Fev, ..., Z=Dez.
+_DI_MES = {"F": 1, "G": 2, "H": 3, "J": 4, "K": 5, "M": 6,
+           "N": 7, "Q": 8, "U": 9, "V": 10, "X": 11, "Z": 12}
+
+
+def _vertice_em_anos(contrato: str, hoje: date) -> float:
+    """Converte 'DI1F26' (1° dia útil fev/2026) em vértice em anos a partir de hoje.
+    Retorna 0.0 quando o contrato já venceu (será descartado a montante)."""
+    if len(contrato) < 6 or not contrato.startswith("DI1"):
+        return 0.0
+    mes = _DI_MES.get(contrato[3])
+    if mes is None:
+        return 0.0
+    try:
+        ano = 2000 + int(contrato[4:6])
+    except ValueError:
+        return 0.0
+    venc = date(ano, mes, 1)
+    diff_anos = (venc - hoje).days / 365.25
+    return max(0.0, diff_anos)
+
+
+def _taxa_nominal_equivalente(oferta: Oferta, snap) -> float:  # snap: MacroSnapshotBCB
+    """Normaliza taxa+unidade+indexador da oferta em taxa nominal anual (% a.a.).
+
+    - `% CDI`: taxa/100 * cdi  (130% CDI em CDI 14.4% → 18.72%)
+    - `pp`   : cdi + taxa     (CDI + 1.85pp em CDI 14.4% → 16.25%)
+    - `%`    : IPCA+ → ipca + taxa; Prefixado/Selic → taxa direta.
+    """
+    u = (oferta.unidade or "").strip()
+    if u in ("% CDI", "%CDI"):
+        return round(snap.cdi_anualizado * oferta.taxa / 100.0, 2)
+    if u == "pp":
+        return round(snap.cdi_anualizado + oferta.taxa, 2)
+    if u == "%" and oferta.indexador == "IPCA+":
+        return round(snap.ipca_12m + oferta.taxa, 2)
+    return round(float(oferta.taxa), 2)
+
+
+def _resumo_termometro_dinamico(snap, pontos_curva: list[PontoCurvaDI]) -> str:
+    """Gera texto do termômetro a partir de dados reais (sem mock literal).
+
+    Lê o slope da curva DI (curtas vs longas) + IPCA atual vs projeção pra
+    classificar o ambiente em uma de 3 narrativas curtas:
+      - invertida (queda esperada) → janela favorável a IPCA+ longo / prefixado
+      - flat → manutenção precificada
+      - inclinada (alta esperada) → preferir CDI / pós-fixados
+    """
+    if not pontos_curva or snap is None:
+        return (
+            "Cenário macro em atualização — curva DI ou snapshot BCB indisponível "
+            "no momento da geração."
+        )
+    pts = sorted(pontos_curva, key=lambda p: _vertice_em_anos(p.contrato, date.today()))
+    curto = pts[0].hoje
+    longo = pts[-1].hoje
+    slope_pp = round(longo - curto, 2)
+
+    ipca_proj = snap.ipca_proj_12m if snap.ipca_proj_12m is not None else snap.ipca_12m
+    delta_ipca = snap.ipca_12m - ipca_proj
+    if abs(delta_ipca) < 0.10:
+        ipca_dir = "alinhado à projeção Focus"
+    elif delta_ipca < 0:
+        ipca_dir = "abaixo da projeção Focus"
+    else:
+        ipca_dir = "acima da projeção Focus"
+
+    if slope_pp <= -0.30:
+        forma = (
+            f"Curva DI invertida ({curto:.2f}% no curto → {longo:.2f}% no longo, "
+            f"slope {slope_pp:+.2f}pp) — mercado precifica corte da SELIC nos "
+            "próximos anos. Janela favorável para travar yields longos via "
+            "IPCA+ ou prefixados."
+        )
+    elif slope_pp >= 0.30:
+        forma = (
+            f"Curva DI inclinada ({curto:.2f}% no curto → {longo:.2f}% no longo, "
+            f"slope {slope_pp:+.2f}pp) — mercado precifica alta da SELIC. "
+            "Preferência por pós-fixados (% CDI) na ponta curta."
+        )
+    else:
+        forma = (
+            f"Curva DI praticamente flat (slope {slope_pp:+.2f}pp) — mercado precifica "
+            "manutenção da SELIC. Diferencial mais relevante vem do prêmio de crédito "
+            "do papel que do indexador."
+        )
+    return f"{forma} IPCA 12m em {snap.ipca_12m:.2f}% ({ipca_dir} de {ipca_proj:.2f}%)."
+
+
+def _curva_di_viva() -> list[PontoCurvaDI]:
+    """Mesma curva fixture, filtrando vértices já vencidos relativos a hoje.
+
+    Usada por /insights e /relatorio pra não exibir DI1F25, DI1J25, DI1F26 etc.
+    quando esses contratos já viraram passado. Filtro idêntico ao do
+    posicionamento_curva (R2-pos) — mantém coerência visual nas duas telas.
+    """
+    hoje = date.today()
+    return [p for p in gerar_curva_di() if _vertice_em_anos(p.contrato, hoje) > 0]
+
+
+def _montar_posicionamento_curva(oferta: Oferta, snap) -> PosicionamentoCurva | None:
+    if not oferta.prazo_meses or oferta.prazo_meses <= 0:
+        return None
+    hoje = date.today()
+    pontos = _curva_di_viva()  # filtra vértices vencidos (v1: B3 ETTJ real)
+    pontos_validos = []
+    for p in pontos:
+        v = _vertice_em_anos(p.contrato, hoje)
+        if v <= 0:
+            continue  # vencido — descarta
+        pontos_validos.append({
+            "contrato": p.contrato,
+            "vertice_anos": round(v, 2),
+            "taxa_di": p.hoje,
+        })
+    if not pontos_validos:
+        return None
+    pontos_validos.sort(key=lambda x: x["vertice_anos"])
+
+    vertice_oferta = round(oferta.prazo_meses / 12.0, 2)
+    taxa_nominal = _taxa_nominal_equivalente(oferta, snap)
+    extrapolado = vertice_oferta > pontos_validos[-1]["vertice_anos"]
+
+    return PosicionamentoCurva(
+        pontos_curva=pontos_validos,
+        oferta_vertice_anos=vertice_oferta,
+        oferta_taxa_nominal=taxa_nominal,
+        oferta_taxa_label=f"{oferta.indexador} {oferta.taxa}{oferta.unidade}",
+        cdi_atual=round(snap.cdi_anualizado, 2),
+        ipca_12m=round(snap.ipca_12m, 2),
+        extrapolado=extrapolado,
+    )
 
 
 @app.get("/api/v1/offer/{oferta_id}/xai", response_model=XAIResponse)
@@ -575,13 +744,25 @@ def get_xai(oferta_id: str, request: Request):
         sintetica = gerar_sintetica_llm(oferta.emissor, oferta.taxa, oferta.veredito)
         fonte = fonte_mock_demo()  # type: ignore[assignment]
 
+    # Oferta primária CVM R160 (id `CVM-*`) acabou de ser registrada — não tem
+    # histórico secundário ainda. Mesmo gate da RV (linha 1247). Frontend
+    # mostra empty state explicando "histórico disponível após circulação".
+    # Demo mock segue gerando série sintética pra ilustrar o componente.
+    historico = [] if oferta.id.startswith("CVM-") else gerar_historico_oferta_stub(oferta.taxa, meses=12)
+
+    # R2-pos — posicionamento na curva DI (alternativa ao stub histórico para
+    # ofertas primárias CVM). Cada oferta cai num vértice diferente por prazo,
+    # gerando visualização única + spread implícito vs DI no vértice equivalente.
+    posicionamento = _montar_posicionamento_curva(oferta, snap) if snap is not None else None
+
     return XAIResponse(
         oferta_id=oferta.id,
         sintetica_llm=sintetica,
         drivers=drivers,
-        historico_12m=gerar_historico_oferta_stub(oferta.taxa, meses=12),
+        historico_12m=historico,
         fonte_sintese=fonte,
         coordenadores=oferta.coordenadores,
+        posicionamento_curva=posicionamento,
     )
 
 
@@ -821,6 +1002,130 @@ def _resolver_tickers_via_search(ofertas: list[OfertaRV]) -> list[OfertaRV]:
     return resolvidas
 
 
+def _enriquecer_com_cnae(ofertas: list[OfertaRV]) -> list[OfertaRV]:
+    """Preenche `setor` + `cnae_descricao` via BrasilAPI/CNAE quando faltam.
+
+    Reusa `connectors/cnpj.fetch_setor` (cache TTL 30d em disco, polish.9).
+    Roda paralelo (16 workers, budget 6s); ofertas que não voltarem a tempo
+    seguem sem setor — não bloqueia o listing.
+
+    Antes (polish.10) setor RV só aparecia quando BRAPI devolvia ticker +
+    payload com setor — cobertura ~50% e zero para ofertas pré-listagem.
+    Com CNAE pega ~100% das ofertas que têm CNPJ no R160.
+    """
+    from backend.ingestion.connectors.cnpj import fetch_setor
+
+    alvos = [
+        (i, o) for i, o in enumerate(ofertas)
+        if o.cnpj and (o.setor is None or o.cnae_descricao is None)
+    ]
+    if not alvos:
+        return ofertas
+
+    resolvidos: dict[int, tuple[str | None, str | None]] = {}
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futuros = {pool.submit(fetch_setor, o.cnpj): i for i, o in alvos}
+        deadline = time.time() + 6.0
+        for fut in as_completed(futuros):
+            i = futuros[fut]
+            restante = max(0.2, deadline - time.time())
+            try:
+                resolvidos[i] = fut.result(timeout=restante)
+            except Exception:  # noqa: BLE001 — degradação consciente
+                resolvidos[i] = (None, None)
+
+    enriquecidas: list[OfertaRV] = []
+    for i, o in enumerate(ofertas):
+        setor, desc = resolvidos.get(i, (None, None))
+        if setor or desc:
+            enriquecidas.append(o.model_copy(update={
+                "setor": o.setor or setor,
+                "cnae_descricao": o.cnae_descricao or desc,
+            }))
+        else:
+            enriquecidas.append(o)
+    return enriquecidas
+
+
+def _enriquecer_com_prospecto_rv(ofertas: list[OfertaRV]) -> list[OfertaRV]:
+    """Funde campos do prospecto RV (D22-polish.15 / §6.1) com a OfertaRV.
+
+    Quando há extração `status='OK'` na DB para o `numero_requerimento`
+    (chave embutida no `id` da forma `RV-CVM-<numero_req>`), traz faixa
+    indicativa, lock-up, diluição, lote suplementar/adicional, destinação
+    dos recursos + citação (página/trecho).
+
+    Degrada silenciosamente: se a DB não existe ou está sem extrações RV,
+    devolve a lista de entrada inalterada — o screener não quebra.
+    """
+    from sqlalchemy import select
+
+    from backend.data.database import sessao
+    from backend.data.models_db import ProspectoExtracao
+
+    nums = [o.id.removeprefix("RV-CVM-") for o in ofertas if o.id.startswith("RV-CVM-")]
+    if not nums:
+        return ofertas
+
+    try:
+        with sessao() as s:
+            rows = list(s.scalars(
+                select(ProspectoExtracao).where(
+                    ProspectoExtracao.numero_requerimento.in_(nums),
+                    ProspectoExtracao.extraction_status == "OK",
+                ).order_by(ProspectoExtracao.extracted_at.desc())
+            ))
+            por_req: dict[str, ProspectoExtracao] = {}
+            for r in rows:
+                por_req.setdefault(r.numero_requerimento, r)
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning(
+            "Prospecto RV: extrações indisponíveis (%s); seguindo sem.", exc,
+        )
+        return ofertas
+
+    if not por_req:
+        return ofertas
+
+    enriquecidas: list[OfertaRV] = []
+    for o in ofertas:
+        num = o.id.removeprefix("RV-CVM-") if o.id.startswith("RV-CVM-") else None
+        ext = por_req.get(num) if num else None
+        if ext is None:
+            enriquecidas.append(o)
+            continue
+        update: dict[str, object] = {}
+        # Só sobrescreve quando a oferta não tem o campo (vindo do R160).
+        if o.preco_minimo is None and ext.preco_minimo is not None:
+            update["preco_minimo"] = ext.preco_minimo
+        if o.preco_maximo is None and ext.preco_maximo is not None:
+            update["preco_maximo"] = ext.preco_maximo
+        if o.preco_definido is None and ext.preco_definido is not None:
+            update["preco_definido"] = ext.preco_definido
+        if o.lockup_meses is None and ext.lockup_meses is not None:
+            update["lockup_meses"] = ext.lockup_meses
+        if o.qtd_acoes_existentes is None and ext.qtd_acoes_existentes is not None:
+            update["qtd_acoes_existentes"] = ext.qtd_acoes_existentes
+        # destinação: prospecto é texto curado pelo banco — preferimos sobre o R160 cru.
+        if ext.destinacao_recursos_pdf:
+            update["destinacao_recursos"] = ext.destinacao_recursos_pdf
+        if ext.free_float_pos_pct is not None:
+            update["free_float_pos_pct"] = ext.free_float_pos_pct
+        if ext.lote_suplementar_pct is not None:
+            update["lote_suplementar_pct"] = ext.lote_suplementar_pct
+        if ext.lote_adicional_pct is not None:
+            update["lote_adicional_pct"] = ext.lote_adicional_pct
+        if ext.taxa_trecho:
+            update["termos_trecho"] = ext.taxa_trecho
+        if ext.taxa_pagina is not None:
+            update["termos_pagina"] = ext.taxa_pagina
+        if ext.pdf is not None and ext.pdf.url_origem:
+            update["prospecto_url"] = ext.pdf.url_origem
+        enriquecidas.append(o.model_copy(update=update) if update else o)
+    return enriquecidas
+
+
 def _enriquecer_com_brapi(ofertas: list[OfertaRV]) -> list[OfertaRV]:
     """Resolve ticker via search + busca cotação atual via BRAPI.
 
@@ -897,12 +1202,80 @@ def get_ofertas_rv(
     # Listagem só precisa resolver ticker (para classificar IPO×Follow-on).
     # Cotação é cara e sequencial — fica reservada para o Raio-X individual.
     ofertas = _resolver_tickers_via_search(ofertas)
+    # D22-polish.15 — setor via CNAE (BrasilAPI) para todas as ofertas com
+    # CNPJ. Antes só vinha de BRAPI (ticker-dependente, ~50% cobertura).
+    if fonte == "cvm_real":
+        ofertas = _enriquecer_com_cnae(ofertas)
+        # 6.1 — funde faixa/lock-up/diluição/destinação do prospecto (D22g RV).
+        ofertas = _enriquecer_com_prospecto_rv(ofertas)
     return OfertasRVResponse(ofertas=ofertas[:limit], total=len(ofertas), fonte=fonte)
 
 
 # ============================================================
 # Oferta RV individual + Raio-X RV (D15)
 # ============================================================
+
+
+# ============================================================
+# Cache: distribuições R160 RV para alimentar drivers do XAI.
+# Antes: get_xai_rv chamava explain_oferta_rv_com_sentiment(distribuicoes=None) →
+# drivers tamanho/coordenador degradavam para 0.0 e o residual fechava em
+# IPO=55/Follow-on=60 sempre. Toda Follow-on saía com 60 pts, idêntica.
+# ============================================================
+_DIST_RV_CACHE: dict[str, object] | None = None
+_DIST_RV_CACHE_AT: float = 0.0
+
+
+def _distribuicoes_rv() -> dict[str, object]:
+    """Monta distribuições R160 para alimentar `explain_oferta_rv`.
+
+    - `volume_ofertas_24m`: lista de `valor_total_ofertado` das ofertas RV
+      registradas nos últimos 24 meses (percentilização do driver tamanho).
+    - `volume_coordenador_ytd`: dict `{chave_coord: soma_volume}` dos últimos
+      12 meses, onde chave é `cnpj_coordenador_lider` (preferido) ou
+      `coordenador_lider` (fallback). Bate com a chave usada em
+      `_driver_coordenador_rv` (xai_explainer.py:343).
+
+    Cache TTL 15min (mesmo dos outros caches CVM). Best-effort: se a CVM
+    cair, retorna dict vazio — drivers degradam pra neutro com confianca=baixa
+    (decisão D12), sem 503.
+    """
+    global _DIST_RV_CACHE, _DIST_RV_CACHE_AT
+    if _DIST_RV_CACHE is not None and (time.time() - _DIST_RV_CACHE_AT) < CACHE_TTL_S:
+        return _DIST_RV_CACHE
+    try:
+        hist = fetch_ofertas_rv_cvm(apenas_em_distribuicao=False, limit=500)
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("dist RV: fetch falhou (%s)", exc)
+        return {"volume_ofertas_24m": [], "volume_coordenador_ytd": {}}
+
+    from datetime import date as _date, timedelta as _td
+    hoje = _date.today()
+    janela_24m = hoje - _td(days=730)
+    janela_12m = hoje - _td(days=365)
+
+    volumes_24m: list[float] = []
+    volumes_ytd_por_coord: dict[str, float] = {}
+    for o in hist:
+        data = o.data_inicio
+        if data is None or o.valor_total_ofertado is None or o.valor_total_ofertado <= 0:
+            continue
+        if data >= janela_24m:
+            volumes_24m.append(float(o.valor_total_ofertado))
+        if data >= janela_12m:
+            chave = o.cnpj_coordenador_lider or o.coordenador_lider
+            if chave:
+                volumes_ytd_por_coord[chave] = (
+                    volumes_ytd_por_coord.get(chave, 0.0) + float(o.valor_total_ofertado)
+                )
+
+    _DIST_RV_CACHE = {
+        "volume_ofertas_24m": volumes_24m,
+        "volume_coordenador_ytd": volumes_ytd_por_coord,
+    }
+    _DIST_RV_CACHE_AT = time.time()
+    return _DIST_RV_CACHE
 
 
 def _achar_oferta_rv(oferta_id: str, *, demo: bool) -> OfertaRV:
@@ -926,6 +1299,8 @@ def _achar_oferta_rv(oferta_id: str, *, demo: bool) -> OfertaRV:
                 },
             )
     ofertas = _enriquecer_com_brapi(ofertas)
+    ofertas = _enriquecer_com_cnae(ofertas)
+    ofertas = _enriquecer_com_prospecto_rv(ofertas)
     for o in ofertas:
         if o.id == oferta_id:
             return o
@@ -979,11 +1354,12 @@ def get_xai_rv(oferta_id: str, request: Request):
     demo = is_demo_mode(request)
     oferta = _achar_oferta_rv(oferta_id, demo=demo)
 
-    # D15: agregador R160 ainda não plugado (planejado v1). Sem distribuições,
-    # os drivers degradam para "neutro + confianca=baixa" — decisão D12
-    # de degradação consciente. Quando o agregador chegar, é só passar:
-    # distribuicoes={"volume_ofertas_24m": [...], ...}
-    drivers = explain_oferta_rv_com_sentiment(oferta, distribuicoes=None)
+    # Agregador R160 24m (plugado pós-demo polish): `volume_ofertas_24m` +
+    # `volume_coordenador_ytd` derivados de `fetch_ofertas_rv_cvm` histórico,
+    # cache 15min. Drivers 'tamanho' e 'coordenador' saem do neutro 0.0;
+    # excess_return setor/IBOV continuam neutros (dependem de série de cotação
+    # histórica — backlog v1, BRAPI free não cobre ilíquidos).
+    drivers = explain_oferta_rv_com_sentiment(oferta, distribuicoes=_distribuicoes_rv())
 
     faixa = "—"
     if oferta.preco_minimo is not None and oferta.preco_maximo is not None:
@@ -1223,6 +1599,16 @@ def get_relatorio(
         if eventos_reais:
             cenario = cenario.model_copy(update={"eventos_proximos": eventos_reais})
 
+    # Resumo dinâmico do termômetro (curva DI viva + macro real). Em demo,
+    # mantém o texto literal de gerar_cenario_macro() (ilustrativo).
+    curva_viva_rel = _curva_di_viva()
+    if not demo and snap is not None:
+        cenario = cenario.model_copy(update={
+            "termometro": cenario.termometro.model_copy(update={
+                "resumo_ia": _resumo_termometro_dinamico(snap, curva_viva_rel),
+            }),
+        })
+
     # RV: tenta CVM; lista vazia hoje é estado real (RV brasileiro tem volume
     # baixo, pode não ter nenhuma oferta em distribuição num dado dia). Em
     # demo cai pro mock. Não levantamos 503 mais por "vazio" (D22-polish.11
@@ -1241,15 +1627,21 @@ def get_relatorio(
 
     from backend.ml.llm_client import LLMUnavailable
 
+    # Anomalias: em modo real, hoje passamos lista vazia. O detector real
+    # (anomaly.py) precisa de `spread_vs_media`, `premio_bps` e drivers XAI
+    # por oferta — campos hoje None/0.0 (declarados v1: ANBIMA secundário
+    # + execução de XAI em lote). cenario.anomalias é mock só pra demo.
+    anomalias_rel = cenario.anomalias if demo else []
+
     try:
         return gerar_relatorio(
             filtros=filtros,
             termometro=cenario.termometro,
-            curva_di=gerar_curva_di(),
+            curva_di=curva_viva_rel,
             eventos_proximos=cenario.eventos_proximos,
             todas_ofertas_rf=_ofertas(demo=demo) if incluir_rf else [],
             todas_ofertas_rv=ofertas_rv,
-            anomalias=cenario.anomalias,
+            anomalias=anomalias_rel,
             noticias=noticias,
             demo_mode=demo,
         )

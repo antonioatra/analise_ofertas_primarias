@@ -47,6 +47,10 @@ INDEXADOR_PADRAO: dict[TipoOferta, Indexador] = {
     "CRI": "IPCA+",
     "CRA": "IPCA+",
     "LF": "CDI",
+    # FIDC e NC: CDI quase sempre. FIDC IPCA+ existe mas é minoria; quando
+    # houver, o prospecto extraído via D22h sobrescreve.
+    "FIDC": "CDI",
+    "NC": "CDI",
 }
 
 # Spread médio por (tipo, indexador) em pontos percentuais anuais.
@@ -57,6 +61,13 @@ SPREAD_BASE_PP: dict[tuple[TipoOferta, Indexador], float] = {
     ("CRI", "IPCA+"): 0.85,                    # IPCA + ~0,7–1,0%
     ("CRA", "IPCA+"): 0.80,
     ("LF", "CDI"): 1.20,                       # CDI + ~1,0–1,5%
+    # FIDC sênior brasileiro 2024-2026: tipicamente CDI + 2,0-3,5pp. Mezanino
+    # subordinado tem spread maior, mas R160 não distingue tranches no campo
+    # — usamos sênior como proxy conservador. Override vem do prospecto.
+    ("FIDC", "CDI"): 2.50,
+    # Notas Comerciais (Lei 14.195/21) são debt corporativo sem garantia real
+    # — spread tipicamente CDI + 3,0-4,5pp.
+    ("NC", "CDI"): 3.50,
 }
 
 # Prazo mediano por tipo (meses). CVM não publica prazo da oferta; este é
@@ -67,10 +78,14 @@ PRAZO_MEDIANO_MESES: dict[TipoOferta, int] = {
     "CRI": 96,                     # 8 anos
     "CRA": 84,
     "LF": 24,
+    "FIDC": 60,                    # 5 anos é a mediana empírica
+    "NC": 24,                      # NC é instrumento curto-prazo
 }
 
-# Mapeamento CVM `Valor_Mobiliario` → `TipoOferta`. FIDC e Notas Comerciais
-# ficam fora porque `TipoOferta` (schema) não os contempla — entram em v1.
+# Mapeamento CVM `Valor_Mobiliario` → `TipoOferta`. Antes restrito a CRI/
+# CRA/Debêntures/LF (~100 ofertas em circulação); agora cobre FIDC (~390) e
+# NC (~10) — universo total ~500. Necessário pra que extrações D22h de FIDC
+# (CAPITAL FORTE, TERA, GO.BANK, DAYCOVAL etc) apareçam no Screener RF.
 MAPA_VALOR_MOBILIARIO: dict[str, TipoOferta] = {
     "Debêntures": "Debênture",  # incentivada é resolvida via flag titulo_incentivado
     "CRI": "CRI",
@@ -78,6 +93,10 @@ MAPA_VALOR_MOBILIARIO: dict[str, TipoOferta] = {
     "CRA": "CRA",
     "Certificados de Recebíveis do Agronegócio": "CRA",
     "Letras Financeiras": "LF",
+    "Cotas de FIDC": "FIDC",
+    "Cotas de FIDCs": "FIDC",       # variante plural ocasional no R160
+    "Notas Comerciais": "NC",
+    "Nota Comercial": "NC",
 }
 
 
@@ -92,10 +111,22 @@ def _mapear_tipo(cvm: OfertaCVM) -> TipoOferta | None:
 
 
 def _mapear_distribuidor(nome_lider: str | None) -> list[Distribuidor]:
-    """Identifica os 5 distribuidores do escopo no `Nome_Lider` da CVM.
+    """Identifica os 5 distribuidores do escopo TAPI no `Nome_Lider` da CVM.
 
-    Retorna lista vazia se o coordenador não está no escopo (ex: bancos
-    regionais, family offices). UI mostra "outros" nesse caso.
+    Retorna lista vazia quando o líder NÃO é um dos 5 do escopo do TAPI
+    (BTG/XP/Itaú/Bradesco/Inter). Isso é proposital — não é um bug:
+
+    - Bancos não-escopo (Santander, Caixa, Daycoval, UBS BB, etc): ofertas
+      que não trafegam no canal dos 5 — assessor BTG não distribui pra PF.
+    - DTVMs fiduciárias (Vortx, BRL Trust, Hemera, Singulare): atuam como
+      escrituração/agente fiduciário de FIDC/CRI/CRA — não "distribuem".
+    - Securitizadoras (Opea, Leverage, Travessia, Riza): são a emissora-
+      veículo do papel, não o canal de distribuição.
+
+    Em todos esses casos, o nome canônico do líder VAI preenchido em
+    `Oferta.coordenador_canonico` (via `coordenador.canonicalizar` no
+    connector — cobre >80% das ofertas). A UI usa isso pra mostrar
+    `[coord: Vórtx]` no Screener, ainda que `distribuidor=[]`.
     """
     if not nome_lider:
         return []
@@ -112,6 +143,94 @@ def _mapear_distribuidor(nome_lider: str | None) -> list[Distribuidor]:
     if "INTER" in nl:
         distrs.append("Inter")
     return distrs
+
+
+def _spread_em_pp(
+    taxa: float | None, unidade: str | None, cdi_anual: float
+) -> float | None:
+    """Converte (taxa, unidade) em spread `pp` acima da curva base.
+
+    `% CDI`: 130%@CDI=15% → 4.5pp (= (130/100 - 1) * 15).
+    `%`    : IPCA+ spread real (6% → 6pp) ou Prefixado nominal total.
+    `pp`   : já é spread direto (CDI + 1,85pp → 1.85).
+    Sem unidade conhecida ou CDI inválido → None (driver omitido do score).
+    """
+    if taxa is None or unidade is None:
+        return None
+    u = unidade.strip()
+    if u == "pp":
+        return float(taxa)
+    if u == "%":
+        return float(taxa)
+    if u in ("% CDI", "%CDI"):
+        if cdi_anual <= 0:
+            return None
+        return (float(taxa) / 100.0 - 1.0) * cdi_anual
+    return None
+
+
+def score_oportunidade_rf(
+    tipo: TipoOferta,
+    taxa: float | None,
+    unidade: str | None,
+    cdi_anual: float,
+    *,
+    tem_prospecto: bool = False,
+    rating: str | None = None,
+    tem_garantia_estruturada: bool = False,
+) -> tuple[float, Veredito]:
+    """Score 0-100 + veredito qualitativo pra UMA oferta RF.
+
+    Substitui o placeholder `55.0` que estava em `mapear()` e
+    `_oferta_de_extracao()` — sem isto, toda oferta no Screener saía com
+    o mesmo score e veredito "Morna", KPI "Quentes" sempre 0.
+
+    Composição (sinais simples, sem distribuições agregadas):
+      - Base neutra: 50
+      - Tipo: +8 Deb. Incentivada (IR isento), +5 CRI/CRA (IR isento PF),
+              -5 FIDC/NC (complexidade/risco maior)
+      - Spread (convertido pra pp acima de CDI/curva): bandas 0-18 pts
+      - Prospecto extraído (taxa firme vs estimada): +12
+      - Rating de agência (S&P/Fitch/Moody's): +8
+      - Garantias estruturadas no R160: +5
+
+    Score capado em [20, 95]. Veredito: ≥75 Quente, 50-74 Morna, <50 Fria.
+    """
+    score = 50.0
+
+    if tipo == "Debênture Incentivada":
+        score += 8
+    elif tipo in ("CRI", "CRA"):
+        score += 5
+    elif tipo in ("FIDC", "NC"):
+        score -= 5
+
+    spread_pp = _spread_em_pp(taxa, unidade, cdi_anual)
+    if spread_pp is not None:
+        if spread_pp >= 4.0:
+            score += 18
+        elif spread_pp >= 2.5:
+            score += 14
+        elif spread_pp >= 1.5:
+            score += 9
+        elif spread_pp >= 0.5:
+            score += 4
+
+    if tem_prospecto:
+        score += 12
+    if rating and rating not in ("n/d", "n/a", ""):
+        score += 8
+    if tem_garantia_estruturada:
+        score += 5
+
+    score = min(95.0, max(20.0, score))
+    if score >= 75:
+        veredito: Veredito = "Quente"
+    elif score >= 50:
+        veredito = "Morna"
+    else:
+        veredito = "Fria"
+    return score, veredito
 
 
 def estimar_taxa(
@@ -180,16 +299,25 @@ def mapear(
 
     distribuidor = _mapear_distribuidor(cvm.nome_lider)
 
-    # Score / veredito placeholder (sem prospecto não dá pra qualificar).
-    # D14.5 vai compor score real quando prospecto vier em v1.
-    score = 55.0
-    veredito: Veredito = "Morna"
+    # Score derivado da heurística standalone (tipo + spread + R160).
+    # Caminho da estimativa: `tem_prospecto=False`, sem rating (não vem do R160).
+    # `tem_garantia_estruturada` quando o campo R160 está preenchido.
+    score, veredito = score_oportunidade_rf(
+        tipo=tipo, taxa=taxa, unidade=unidade, cdi_anual=snap.cdi_anualizado,
+        tem_prospecto=False, rating=None,
+        tem_garantia_estruturada=bool(cvm.descricao_garantias),
+    )
     perfil_risco: PerfilRisco = "Moderado"
     urgency = calcular_urgency_score(janela_fim, score, hoje=base)
 
     prazo_meses = PRAZO_MEDIANO_MESES.get(tipo, 60)
     prazo_dias = prazo_meses * 30  # aproximação para o filtro do screener
-    prazo_label = "n/d — ver prospecto"
+    # B7 — prazo_label coerente com prazo_meses (era "n/d" mesmo com dias=1800).
+    # Sufixo "~" + flag taxa_estimada=True já comunica "valor do prospecto".
+    if prazo_meses >= 12 and prazo_meses % 12 == 0:
+        prazo_label = f"~{prazo_meses // 12}a (estimado)"
+    else:
+        prazo_label = f"~{prazo_meses}m (estimado)"
 
     produto_display = "Debênture Inc." if tipo == "Debênture Incentivada" else tipo
 
@@ -223,8 +351,18 @@ def mapear(
         taxa_secundario=None,
         premio_bps=None,
         coordenadores=None,          # extração detalhada de sindicato em v1
+        # B8 — fallback estimado (schema exige float>=0). Valor real só vem
+        # via `_oferta_de_extracao` quando o prospecto foi extraído (D22g).
+        # Não exibido em UI hoje; se for usar, gate por `taxa_estimada=True`
+        # pra deixar claro que é placeholder.
         valor_minimo=1000.0,
         taxa_estimada=True,
+        # B9/B10 — campos legados de mockData (frontend não lê em nenhuma tela RF).
+        # `spread_vs_media` requer agregação por tipo dentro do lote;
+        # `delta_24h` não faz sentido em RF primário (sem cotação intradia).
+        # Anomaly detector real (anomaly.py) lê spread_vs_media mas hoje o
+        # /relatorio usa cenario.anomalias (mock) — placeholder não impacta.
+        # Cálculo real entra junto com PCA/pesos em v1 (_docs §6.7).
         prospecto_url=None,          # URL canônica do prospecto entra em D22c
         # D22b — Estrutura da oferta direto do R160 (fonte oficial).
         tipo_lastro=cvm.tipo_lastro,
@@ -329,14 +467,27 @@ def _oferta_de_extracao(
 
     distribuidor = _mapear_distribuidor(cvm.nome_lider)
 
-    score = 55.0
-    veredito: Veredito = "Morna"
+    # Score com sinais reais — caminho do prospecto extraído.
+    # `tem_prospecto=True` (boost +12); rating vem de `ext.rating_emissao`
+    # quando o LLM extraiu; garantia estruturada lê do R160.
+    score, veredito = score_oportunidade_rf(
+        tipo=tipo, taxa=taxa, unidade=unidade, cdi_anual=snap.cdi_anualizado,
+        tem_prospecto=True, rating=ext.rating_emissao,
+        tem_garantia_estruturada=bool(cvm.descricao_garantias),
+    )
     perfil_risco: PerfilRisco = "Moderado"
     urgency = calcular_urgency_score(janela_fim, score, hoje=base)
 
     prazo_meses = ext.prazo_meses or PRAZO_MEDIANO_MESES.get(tipo, 60)
     prazo_dias = prazo_meses * 30
-    prazo_label = f"{prazo_meses} meses" if ext.prazo_meses else "n/d — ver prospecto"
+    # B7 — prospecto OK mas sem prazo_meses → cair na mediana com "(estimado)"
+    # em vez de "n/d" (que causava inconsistência prazo_dias>0 + label="n/d").
+    if ext.prazo_meses:
+        prazo_label = f"{prazo_meses} meses"
+    elif prazo_meses >= 12 and prazo_meses % 12 == 0:
+        prazo_label = f"~{prazo_meses // 12}a (estimado)"
+    else:
+        prazo_label = f"~{prazo_meses}m (estimado)"
 
     produto_display = "Debênture Inc." if tipo == "Debênture Incentivada" else tipo
     horas_ate_fim = max(1, (janela_fim - base).days) * 24
@@ -360,6 +511,8 @@ def _oferta_de_extracao(
         prazo_meses=prazo_meses,
         perfil_risco=perfil_risco,
         rating=rating,
+        # B9/B10 — ver nota em mapear(). Placeholder não impacta UI nem
+        # /relatorio (que usa cenario.anomalias mock). Refactor em v1.
         spread_vs_media=0.0,
         delta_24h=0.0,
         score_oportunidade=score,

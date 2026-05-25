@@ -24,6 +24,12 @@ TipoOferta = Literal[
     "LCI",
     "LCA",
     "LF",
+    # FIDC e NC entraram no schema porque o R160 atual tem ~400 cotas de FIDC
+    # e ~10 notas comerciais em distribuição. Sem isso, Screener RF cobria só
+    # 100/500 ofertas em circulação. Taxa estimada por tipo (FIDC sênior CDI+~
+    # 2,5pp; NC CDI+~3,5pp); definitiva vem do prospecto via D22h quando lido.
+    "FIDC",
+    "NC",
 ]
 
 Distribuidor = Literal["BTG", "XP", "Itaú", "Bradesco", "Inter"]
@@ -86,6 +92,19 @@ class PontoCurvaDI(BaseModel):
     d90_atras: float = Field(alias="90d_atras")
 
     model_config = {"populate_by_name": True}
+
+
+# R2-pos — posicionamento de oferta primária RF na curva DI.
+# Cada oferta cai num vértice diferente (pelo prazo), permitindo o assessor
+# ler visualmente o spread implícito vs DI no vencimento equivalente.
+class PosicionamentoCurva(BaseModel):
+    pontos_curva: list[dict]  # [{contrato, vertice_anos, taxa_di}]
+    oferta_vertice_anos: float
+    oferta_taxa_nominal: float       # taxa nominal equivalente da oferta (em % a.a.)
+    oferta_taxa_label: str           # ex: "IPCA+ 6.20%" ou "CDI + 1.85pp" — display
+    cdi_atual: float                 # ânco usada na conversão
+    ipca_12m: float                  # idem
+    extrapolado: bool = False        # True quando vertice oferta > último vértice DI
 
 
 class TituloTesouro(BaseModel):
@@ -279,6 +298,10 @@ class OfertaRV(BaseModel):
     tipo_valor_mobiliario: TipoValorMobiliarioRV
     tipo_oferta: TipoOfertaRV
     setor: str | None = None
+    # D22-polish.15 — descrição CNAE granular (tooltip) + destinação dos
+    # recursos vinda direto do R160 (mesmo campo já consumido em RF).
+    cnae_descricao: str | None = None
+    destinacao_recursos: str | None = None
     coordenador_lider: str | None = None
     cnpj_coordenador_lider: str | None = None
     coordenador_canonico: str | None = None  # D22-polish.10 — "BTG Pactual" / "Itaú BBA" / ...
@@ -304,6 +327,16 @@ class OfertaRV(BaseModel):
     # Lock-up e diluição (preenchido se prospecto curado) — D13 IPO/FO scoring
     lockup_meses: int | None = None
     qtd_acoes_existentes: float | None = None  # capital social pré-oferta
+
+    # D22-polish.15 / §6.1 — Termos do prospecto preliminar RV. Preenchidos pelo
+    # pipeline D22g quando a extração existe; UI esconde quando todos None.
+    free_float_pos_pct: float | None = None
+    lote_suplementar_pct: float | None = None    # greenshoe (típico 15%)
+    lote_adicional_pct: float | None = None      # hot issue (típico 20%)
+    # Citação do prospecto (mesmo padrão de `Oferta.taxa_trecho/taxa_pagina`).
+    prospecto_url: str | None = None
+    termos_trecho: str | None = None
+    termos_pagina: int | None = None
 
     # Janela
     data_inicio: date | None = None

@@ -36,7 +36,11 @@ from backend.core.pdf_extractor import (
     montar_texto_para_llm,
     selecionar_paginas_termos,
 )
-from backend.core.prospecto_schemas import TermosEmissaoFII, TermosOfertaRF
+from backend.core.prospecto_schemas import (
+    TermosEmissaoFII,
+    TermosOfertaRF,
+    TermosOfertaRV,
+)
 from backend.core.prospecto_validador import (
     TipoOferta,
     ValidationResult,
@@ -48,6 +52,7 @@ from backend.ml.extraction_client import (
     DEFAULT_EXTRACTION_MODEL,
     extrair_termos_fii,
     extrair_termos_rf,
+    extrair_termos_rv,
 )
 from backend.ml.llm_client import LLMUnavailable
 
@@ -142,7 +147,9 @@ def processar_oferta(
     # 3. LLM
     try:
         if tipo == "rf":
-            termos_obj: TermosOfertaRF | TermosEmissaoFII = extrair_termos_rf(texto_para_llm)
+            termos_obj: TermosOfertaRF | TermosEmissaoFII | TermosOfertaRV = extrair_termos_rf(texto_para_llm)
+        elif tipo == "rv":
+            termos_obj = extrair_termos_rv(texto_para_llm)
         else:
             termos_obj = extrair_termos_fii(texto_para_llm)
     except LLMUnavailable as exc:
@@ -207,20 +214,24 @@ def processar_oferta(
 # ============================================================
 
 def _inferir_tipo(cvm: OfertaCVM) -> TipoOferta:
-    """Heurística simples — Cotas de FII vai pelo schema FII; resto RF."""
-    if "FII" in (cvm.valor_mobiliario or "").upper():
+    """Heurística simples sobre `valor_mobiliario`."""
+    vm = (cvm.valor_mobiliario or "").upper()
+    if "FII" in vm or "FUNDO" in vm:
         return "fii"
-    if "FUNDO" in (cvm.valor_mobiliario or "").upper():
-        return "fii"
+    # Ações ordinárias/preferenciais, BDR, units → RV (D22-polish.15 / §6.1).
+    if "AÇ" in vm or "ACAO" in vm or "BDR" in vm or "UNIT" in vm:
+        return "rv"
     return "rf"
 
 
 def _tem_trecho(
-    termos: TermosOfertaRF | TermosEmissaoFII,
+    termos: TermosOfertaRF | TermosEmissaoFII | TermosOfertaRV,
     tipo: TipoOferta,
 ) -> bool:
     if tipo == "rf":
         trecho = getattr(termos, "trecho_da_taxa", None)
+    elif tipo == "rv":
+        trecho = getattr(termos, "trecho_dos_termos", None)
     else:
         trecho = getattr(termos, "trecho_da_taxa_adm", None)
     return bool(trecho and trecho.strip())
@@ -267,7 +278,7 @@ def _gravar_falha(
 # ============================================================
 
 def _termos_para_db(
-    termos: TermosOfertaRF | TermosEmissaoFII,
+    termos: TermosOfertaRF | TermosEmissaoFII | TermosOfertaRV,
     tipo: TipoOferta,
     val: ValidationResult,
 ) -> dict:
@@ -300,6 +311,27 @@ def _termos_para_db(
             "lastro_descricao": t.lastro_descricao,
             "taxa_pagina": t.pagina_da_taxa,
             "taxa_trecho": t.trecho_da_taxa,
+        }
+
+    if tipo == "rv":
+        r: TermosOfertaRV = termos  # type: ignore[assignment]
+        return {
+            "preco_minimo": r.preco_minimo,
+            "preco_maximo": r.preco_maximo,
+            "preco_definido": r.preco_definido,
+            "lockup_meses": r.lockup_meses,
+            "qtd_acoes_existentes": r.qtd_acoes_existentes,
+            "free_float_pos_pct": r.free_float_pos_pct,
+            "lote_suplementar_pct": r.lote_suplementar_pct,
+            "lote_adicional_pct": r.lote_adicional_pct,
+            "destinacao_recursos_pdf": r.destinacao_recursos,
+            "coordenador_lider": r.coordenador_lider,
+            "coordenadores_demais": (
+                json.dumps(r.coordenadores_demais, ensure_ascii=False)
+                if r.coordenadores_demais else None
+            ),
+            "taxa_pagina": r.pagina_dos_termos,
+            "taxa_trecho": r.trecho_dos_termos,
         }
 
     f: TermosEmissaoFII = termos  # type: ignore[assignment]

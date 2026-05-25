@@ -457,6 +457,7 @@ def _row_to_oferta_rv(row: pd.Series) -> OfertaRV | None:
         publico_alvo=publico_alvo,
         numero_acoes_ofertadas=_to_float(row.get("Qtde_Total_Registrada")),
         valor_total_ofertado=_to_float(row.get("Valor_Total_Registrado")),
+        destinacao_recursos=_to_str(row.get("Destinacao_recursos")),
         data_inicio=_to_date(row.get("Data_Registro")),
         data_fim=_to_date(row.get("Data_Encerramento")),
         status=str(row.get("Status_Requerimento") or "").strip() or "Em análise",

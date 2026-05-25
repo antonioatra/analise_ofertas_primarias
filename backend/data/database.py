@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -63,10 +63,29 @@ def get_engine(url: str | None = None, *, echo: bool = False) -> Engine:
     connect_args: dict[str, object] = {}
     if target.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        # Aumenta tolerância a lock concorrente. Sem isso, uvicorn (que faz
+        # lookup de extração em todo /screener) e batch (scripts/extrair_batch)
+        # rodando lado a lado disparam "database is locked" e os INSERTs
+        # entram em PendingRollbackError. 30s cobre janelas longas de batch.
+        connect_args["timeout"] = 30
         if target == DEFAULT_DB_URL:
             _DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     _engine = create_engine(target, echo=echo, future=True, connect_args=connect_args)
+
+    # WAL: leitores não bloqueiam escritor e vice-versa. Pragmas só fazem
+    # sentido no SQLite real (não em :memory: de testes — mas o pragma é
+    # idempotente, custo zero quando não aplica). synchronous=NORMAL é o
+    # default recomendado pro WAL (durabilidade ok, mais throughput).
+    if target.startswith("sqlite") and ":memory:" not in target:
+        @event.listens_for(_engine, "connect")
+        def _set_sqlite_pragmas(dbapi_conn, _conn_record):  # noqa: ANN001
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA busy_timeout=30000")  # 30s — defesa em camadas
+            cur.close()
+
     _SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
     return _engine
 

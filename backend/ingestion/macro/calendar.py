@@ -36,7 +36,13 @@ logger = logging.getLogger(__name__)
 
 COPOM_URL = "https://www.bcb.gov.br/api/conteudo/app/copom/calendariocopom"
 IBGE_CALENDARIO_URL = "https://servicodados.ibge.gov.br/api/v3/calendario"
-IBGE_PRODUTO_IPCA = "9258"
+# IDs reais conferidos no payload do IBGE (2026-05):
+#   9256 = Índice Nacional de Preços ao Consumidor Amplo  (IPCA cheio)
+#   9260 = Índice Nacional de Preços ao Consumidor Amplo 15  (IPCA-15)
+# IBGE NÃO filtra do lado servidor pelo parâmetro `produto`, então a query
+# manda 9256 só por convenção; filtragem real acontece em `_fetch_ipca_raw`.
+IBGE_PRODUTO_IPCA = "9256"
+IBGE_IDS_IPCA = {9256, 9260}
 
 CACHE_DIR = Path("backend/data/cache")
 TTL_HORAS = 24
@@ -155,8 +161,9 @@ def fetch_copom_eventos() -> list[EventoMacro]:
 def _fetch_ipca_raw(timeout: float = 5.0) -> list[dict]:
     """IBGE devolve `{"items": [...], "count": N, ...}` em v3 do calendário.
 
-    Filtramos pelo produto IPCA (9258). Sem `produto` o endpoint devolve
-    centenas de releases (PIM, PMC, etc.) — pesado e irrelevante.
+    Filtramos pelo produto IPCA (9258). O parâmetro `produto` da URL **NÃO**
+    filtra do lado do IBGE (testado 2026-05: retorna 2400+ itens de todos os
+    produtos da Casa). Aplicamos filtro client-side por `produto_id == 9258`.
     """
     resp = httpx.get(
         IBGE_CALENDARIO_URL,
@@ -171,7 +178,10 @@ def _fetch_ipca_raw(timeout: float = 5.0) -> list[dict]:
         items = payload
     else:
         items = []
-    return [it for it in items if isinstance(it, dict)]
+    return [
+        it for it in items
+        if isinstance(it, dict) and it.get("produto_id") in IBGE_IDS_IPCA
+    ]
 
 
 def _parse_data_ibge(s: object) -> date | None:
@@ -214,20 +224,24 @@ def fetch_ipca_eventos() -> list[EventoMacro]:
         )
         if data is None:
             continue
-        titulo = str(
-            item.get("titulo")
-            or item.get("nome")
-            or item.get("produto_nome")
-            or "Divulgação IPCA (IBGE)"
-        ).strip()
-        # Releases mensais costumam vir como "Índice Nacional de Preços ao
-        # Consumidor Amplo - IPCA" + período. Encurtamos para caber na UI.
-        if "IPCA-15" in titulo or "Quinze" in titulo:
+        # Classifica por produto_id (mais confiável que parsear titulo).
+        produto_id = item.get("produto_id")
+        if produto_id == 9260:
             nome = "IPCA-15 — divulgação prévia (IBGE)"
         else:
             nome = "IPCA — divulgação mensal (IBGE)"
         eventos.append(EventoMacro(data=data, nome=nome, relevancia="alta"))
-    return eventos
+    # Dedupe por (data, nome) — IBGE tem vezes 2-3 entradas para o mesmo release
+    # (releases regionais ou retransmissões). Mantém a primeira ocorrência.
+    visto: set[tuple] = set()
+    deduped: list[EventoMacro] = []
+    for e in eventos:
+        key = (e.data, e.nome)
+        if key in visto:
+            continue
+        visto.add(key)
+        deduped.append(e)
+    return deduped
 
 
 # ============================================================

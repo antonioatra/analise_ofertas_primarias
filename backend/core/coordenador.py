@@ -53,7 +53,7 @@ _PADROES: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\b(opea|polo\s*capital)\b", re.I), "Opea"),
     (re.compile(r"\b(id\s+(corretora|dtvm|ctvm))\b|^id\s", re.I), "ID Corretora"),
     (re.compile(r"\bplanner\b", re.I), "Planner"),
-    (re.compile(r"\bterra\s+(invest|dtvm|ctvm)\b", re.I), "Terra Investimentos"),
+    (re.compile(r"\bterra\s+invest", re.I), "Terra Investimentos"),
     (re.compile(r"\b(trustee|truste)\b", re.I), "Trustee DTVM"),
     (re.compile(r"\bcm\s+capital\b", re.I), "CM Capital"),
     (re.compile(r"\bvert\b", re.I), "Vert"),
@@ -87,6 +87,14 @@ _PADROES: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmaster\s+(distribuidora|dtvm)\b", re.I), "Master"),
     (re.compile(r"\bnecton\b", re.I), "Necton"),
     (re.compile(r"\bmodal\b", re.I), "Modal"),
+    # B6 — bancos/casas grandes que apareciam no top 10 de "sem canônico"
+    (re.compile(r"\bcaixa\s+econ[ôo]mica\b", re.I), "Caixa"),
+    (re.compile(r"\bbanco\s+votorantim\b|\bbv\s+financeira\b", re.I), "Votorantim"),
+    (re.compile(r"\bbr\s+partners\b", re.I), "BR Partners"),
+    (re.compile(r"\bhedge\s+investments\b", re.I), "Hedge Investments"),
+    (re.compile(r"\bprovincia\b|\bprovíncia\b", re.I), "Cia Província"),
+    (re.compile(r"\babc\s+brasil\b", re.I), "ABC Brasil"),
+    (re.compile(r"\bbamboo\s+securitizadora\b", re.I), "Bamboo"),
 )
 
 

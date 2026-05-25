@@ -23,9 +23,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from backend.core.prospecto_schemas import TermosEmissaoFII, TermosOfertaRF
+from backend.core.prospecto_schemas import (
+    TermosEmissaoFII,
+    TermosOfertaRF,
+    TermosOfertaRV,
+)
 
-TipoOferta = Literal["rf", "fii"]
+TipoOferta = Literal["rf", "fii", "rv"]
 
 
 # ============================================================
@@ -50,6 +54,13 @@ RANGE_PRAZO_MESES = (6, 360)
 
 # Taxa de administração FII: tipicamente 0.5%–2.0% a.a. Margem 0.1%–5%.
 RANGE_TAXA_ADM_FII = (0.1, 5.0)
+
+# RV (6.1) — ranges para faixa indicativa, lock-up, free float, lote.
+RANGE_PRECO_BRL = (0.10, 10_000.0)         # ações típicas R$ 1–500; BDR pode bater milhares
+RANGE_LOCKUP_MESES = (0, 60)                # lock-up típico 6–18m; teto 5 anos
+RANGE_FREE_FLOAT_PCT = (0.0, 100.0)
+RANGE_LOTE_PCT = (0.0, 50.0)                # greenshoe e hot issue raramente > 35%
+RANGE_QTD_ACOES = (1e3, 1e12)               # 1 mil a 1 trilhão de ações (cobre todos os emissores brasileiros)
 
 
 # Whitelist de indexador. O schema Pydantic já trava (Literal) — esta lista
@@ -91,7 +102,10 @@ class ValidationResult:
 # API pública
 # ============================================================
 
-def validar(termos: TermosOfertaRF | TermosEmissaoFII, tipo: TipoOferta) -> ValidationResult:
+def validar(
+    termos: TermosOfertaRF | TermosEmissaoFII | TermosOfertaRV,
+    tipo: TipoOferta,
+) -> ValidationResult:
     """Roda os checks do §4.4 sobre o objeto Pydantic.
 
     Não muta `termos` — devolve o indexador em
@@ -100,6 +114,8 @@ def validar(termos: TermosOfertaRF | TermosEmissaoFII, tipo: TipoOferta) -> Vali
     """
     if tipo == "rf":
         return _validar_rf(termos)  # type: ignore[arg-type]
+    if tipo == "rv":
+        return _validar_rv(termos)  # type: ignore[arg-type]
     return _validar_fii(termos)  # type: ignore[arg-type]
 
 
@@ -223,6 +239,79 @@ def _validar_fii(t: TermosEmissaoFII) -> ValidationResult:
     if t.custo_distribuicao_brl is not None and t.custo_distribuicao_brl <= 0:
         avisos.append(
             f"custo_distribuicao_brl não-positivo: {t.custo_distribuicao_brl}"
+        )
+
+    return ValidationResult(erros=erros, avisos=avisos, indexador_normalizado=None)
+
+
+# ============================================================
+# Implementação RV (6.1)
+# ============================================================
+
+def _validar_rv(t: TermosOfertaRV) -> ValidationResult:
+    erros: list[str] = []
+    avisos: list[str] = []
+
+    # 1. Ranges de preço
+    for nome, valor in (
+        ("preco_minimo", t.preco_minimo),
+        ("preco_maximo", t.preco_maximo),
+        ("preco_definido", t.preco_definido),
+    ):
+        if valor is not None and not _in_range(valor, RANGE_PRECO_BRL):
+            erros.append(f"{nome} fora do range {RANGE_PRECO_BRL}: {valor}")
+
+    # 2. Coerência preco_min ≤ preco_max
+    if (
+        t.preco_minimo is not None
+        and t.preco_maximo is not None
+        and t.preco_minimo > t.preco_maximo
+    ):
+        erros.append(
+            f"preco_minimo ({t.preco_minimo}) > preco_maximo ({t.preco_maximo})"
+        )
+
+    # 3. Lock-up
+    if t.lockup_meses is not None and not _in_range_int(t.lockup_meses, RANGE_LOCKUP_MESES):
+        erros.append(f"lockup_meses fora do range {RANGE_LOCKUP_MESES}: {t.lockup_meses}")
+
+    # 4. Free float
+    if t.free_float_pos_pct is not None and not _in_range(
+        t.free_float_pos_pct, RANGE_FREE_FLOAT_PCT
+    ):
+        erros.append(
+            f"free_float_pos_pct fora do range {RANGE_FREE_FLOAT_PCT}: {t.free_float_pos_pct}"
+        )
+
+    # 5. Lote suplementar/adicional
+    for nome, valor in (
+        ("lote_suplementar_pct", t.lote_suplementar_pct),
+        ("lote_adicional_pct", t.lote_adicional_pct),
+    ):
+        if valor is not None and not _in_range(valor, RANGE_LOTE_PCT):
+            erros.append(f"{nome} fora do range {RANGE_LOTE_PCT}: {valor}")
+
+    # 6. Qtd de ações existentes
+    if t.qtd_acoes_existentes is not None and not _in_range(
+        t.qtd_acoes_existentes, RANGE_QTD_ACOES
+    ):
+        erros.append(
+            f"qtd_acoes_existentes fora do range {RANGE_QTD_ACOES}: {t.qtd_acoes_existentes}"
+        )
+
+    # 7. Pelo menos um campo principal — senão a extração não acrescenta vs cadastro CVM.
+    sem_principais = (
+        t.preco_minimo is None
+        and t.preco_maximo is None
+        and t.preco_definido is None
+        and t.lockup_meses is None
+        and t.qtd_acoes_existentes is None
+        and t.destinacao_recursos is None
+    )
+    if sem_principais:
+        erros.append(
+            "nenhum termo principal de RV preenchido (faixa, lock-up, diluição, destinação) "
+            "— extração não acrescenta vs cadastro CVM"
         )
 
     return ValidationResult(erros=erros, avisos=avisos, indexador_normalizado=None)
