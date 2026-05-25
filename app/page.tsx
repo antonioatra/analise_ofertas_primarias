@@ -42,7 +42,9 @@ export default function DashboardPage() {
     fonte === 'bcb_real' ? '● BCB AO VIVO' : fonte === 'mock_demo' ? '○ DEMO MOCK' : '○ MOCK LOCAL';
   const fonteCor = fonte === 'bcb_real' ? 'var(--success)' : 'var(--warning)';
   const fonteBg =
-    fonte === 'bcb_real' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)';
+    fonte === 'bcb_real' ? 'var(--success-soft)' : 'var(--warning-soft)';
+  const fonteBorder =
+    fonte === 'bcb_real' ? 'rgba(26, 127, 79, 0.20)' : 'rgba(184, 111, 0, 0.20)';
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -50,7 +52,7 @@ export default function DashboardPage() {
       <div className="flex justify-between items-center mb-4">
         <div>
           <h1 style={{ marginBottom: '8px' }}>
-            <Activity style={{ display: 'inline', marginRight: '12px', color: 'var(--primary-light)' }} />
+            <Activity style={{ display: 'inline', marginRight: '12px', color: 'var(--primary)' }} />
             Dashboard Macro
           </h1>
           <p>Cockpit de cenário — visão em tempo real do mercado de crédito</p>
@@ -58,25 +60,27 @@ export default function DashboardPage() {
         <div style={{ display: 'flex', gap: '8px' }}>
           <span style={{
             display: 'inline-block',
-            padding: '6px 16px',
+            padding: '5px 14px',
             borderRadius: '9999px',
             background: fonteBg,
             color: fonteCor,
-            fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: '12px',
+            border: `1px solid ${fonteBorder}`,
+            fontFamily: 'var(--font-mono)',
+            fontSize: '11px',
             fontWeight: 600,
-            letterSpacing: '0.04em'
+            letterSpacing: '0.06em'
           }}>{fonteLabel}</span>
           <span style={{
             display: 'inline-block',
-            padding: '6px 16px',
+            padding: '5px 14px',
             borderRadius: '9999px',
-            background: 'rgba(78, 222, 163, 0.12)',
+            background: 'var(--success-soft)',
             color: 'var(--success)',
-            fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: '12px',
+            border: '1px solid rgba(26, 127, 79, 0.20)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '11px',
             fontWeight: 600,
-            letterSpacing: '0.04em'
+            letterSpacing: '0.06em'
           }}>● MERCADO ABERTO</span>
         </div>
       </div>
@@ -167,10 +171,10 @@ export default function DashboardPage() {
               </div>
 
               <details style={{ marginTop: '16px' }}>
-                <summary style={{ cursor: 'pointer', fontFamily: "'Inter', sans-serif", fontSize: '14px', fontWeight: 600, color: 'var(--primary-light)' }}>
+                <summary style={{ cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 600, color: 'var(--primary)' }}>
                   📋 Dados da Curva DI
                 </summary>
-                <div style={{ marginTop: '16px', background: 'var(--surface)', borderRadius: '8px', overflow: 'hidden' }}>
+                <div style={{ marginTop: '16px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', overflow: 'hidden' }}>
                   <table>
                     <thead>
                       <tr>
@@ -183,7 +187,7 @@ export default function DashboardPage() {
                     <tbody>
                       {curva.map((c, i) => (
                         <tr key={i}>
-                          <td style={{ fontFamily: "'Space Grotesk', sans-serif" }}>{c.contrato}</td>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>{c.contrato}</td>
                           <td>{c.hoje.toFixed(2)}</td>
                           <td>{c["30d_atras"].toFixed(2)}</td>
                           <td>{c["90d_atras"].toFixed(2)}</td>

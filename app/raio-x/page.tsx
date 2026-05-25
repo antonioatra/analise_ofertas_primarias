@@ -106,6 +106,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
   const [xaiDrivers, setXaiDrivers] = useState<XAIDriver[]>([]);
   const [coordenadores, setCoordenadores] = useState<CoordenadorSindicato | null>(null);
   const [historico, setHistorico] = useState<any[]>([]);
+  const [posicionamento, setPosicionamento] = useState<import('@/src/lib/api').PosicionamentoCurva | null>(null);
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [erroXai, setErroXai] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [xaiLoading, setXaiLoading] = useState(true);
@@ -157,6 +158,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         setSintetica(xApi.sintetica_llm);
         setXaiDrivers(xApi.drivers);
         setHistorico(xApi.historico_12m);
+        setPosicionamento(xApi.posicionamento_curva ?? null);
         if (xApi.coordenadores) setCoordenadores(xApi.coordenadores);
         setErroXai(null);
       } catch (err) {
@@ -189,7 +191,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
   let currentVal = baseValue;
   const waterfallData = xaiDrivers.map((driver) => {
     if (driver.tipo === 'base') {
-      return { name: driver.fator, base: 0, val: driver.impacto, total: driver.impacto, color: '#0566d9', confianca: driver.confianca, explicacao: driver.explicacao };
+      return { name: driver.fator, base: 0, val: driver.impacto, total: driver.impacto, color: '#003874', confianca: driver.confianca, explicacao: driver.explicacao };
     } else {
       const prevVal = currentVal;
       currentVal += (driver.tipo === 'adicao' ? driver.impacto : -driver.impacto);
@@ -199,19 +201,19 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         base: isPositive ? prevVal : currentVal,
         val: driver.impacto,
         total: currentVal,
-        color: isPositive ? '#4edea3' : '#ffb4ab',
+        color: isPositive ? '#1a7f4f' : '#b42318',
         isPositive,
         confianca: driver.confianca,
         explicacao: driver.explicacao,
       };
     }
-  }).concat([{ name: 'Taxa Final', base: 0, val: currentVal, total: currentVal, color: '#d3e4fe', confianca: undefined, explicacao: undefined }]);
+  }).concat([{ name: 'Taxa Final', base: 0, val: currentVal, total: currentVal, color: '#1f5fbf', confianca: undefined, explicacao: undefined }]);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
       const { val, color, isPositive, base, confianca, explicacao } = payload[0].payload;
       return (
-        <div style={{ background: '#1b2b3f', padding: '12px', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#d3e4fe', maxWidth: 320 }}>
+        <div style={{ background: 'var(--surface)', padding: '12px', border: '1px solid var(--border-strong)', borderRadius: '6px', color: 'var(--text-primary)', maxWidth: 320, boxShadow: '0 8px 24px -8px rgba(11,28,48,0.18)' }}>
           <p style={{ fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: 6 }}>
             {label} {confianca && <SeloConfianca nivel={confianca} />}
           </p>
@@ -235,7 +237,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
 
       {/* Header */}
       <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-        <FileSearch style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+        <FileSearch style={{ marginRight: '12px', color: 'var(--primary)' }} />
         Raio-X da Oferta (XAI)
       </h1>
       <p style={{ marginBottom: '32px' }}>Análise profunda de precificação por Inteligência Artificial Explicável (Explainable AI)</p>
@@ -250,7 +252,24 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         <div style={{ display: 'flex', gap: '40px' }}>
           <div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>INSTITUIÇÃO</div>
-            <div style={{ fontSize: '20px', fontWeight: 500 }}>{oferta.instituicao} <span style={{ fontSize: '13px', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.05)', padding: '2px 6px', borderRadius: '4px' }}>{oferta.rating}</span></div>
+            <div style={{ fontSize: '20px', fontWeight: 500 }}>
+              {oferta.instituicao}{' '}
+              {oferta.rating && oferta.rating !== 'n/d' ? (
+                <span
+                  title="Rating de agência de risco (S&P / Fitch / Moody's)"
+                  style={{ fontSize: '13px', color: 'var(--text-muted)', background: 'var(--surface-3)', padding: '2px 6px', borderRadius: '4px' }}
+                >
+                  {oferta.rating}
+                </span>
+              ) : (
+                <span
+                  title="Nenhuma agência publicou rating até o registro CVM. Avaliação de risco depende do prospecto, garantias e estrutura do papel."
+                  style={{ fontSize: '12px', color: 'var(--text-muted)', background: 'var(--surface-3)', padding: '2px 6px', borderRadius: '4px', cursor: 'help', fontStyle: 'italic' }}
+                >
+                  sem rating
+                </span>
+              )}
+            </div>
           </div>
           <div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>PRODUTO</div>
@@ -282,15 +301,15 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
               />
             )}
           </div>
-          <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>{oferta.taxa}{oferta.unidade}</div>
+          <div style={{ fontSize: '34px', fontWeight: 500, color: 'var(--primary)', fontFamily: 'var(--font-serif)', letterSpacing: '-0.02em' }}>{oferta.taxa}{oferta.unidade}</div>
         </div>
       </div>
 
       {/* D19 — banner de transparência quando a taxa de entrada é estimada (oferta da CVM R160 sem prospecto lido) */}
       {oferta.taxa_estimada && (
         <div style={{
-          background: 'rgba(245, 158, 11, 0.08)',
-          border: '1px solid rgba(245, 158, 11, 0.25)',
+          background: 'var(--warning-soft)',
+          border: '1px solid rgba(184, 111, 0, 0.30)',
           borderRadius: '10px',
           padding: '12px 16px',
           marginBottom: '24px',
@@ -320,13 +339,13 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
           border: '1px solid var(--border)', marginBottom: '32px',
         }}>
           <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '12px', letterSpacing: '0.05em' }}>
-            <Users size={16} style={{ marginRight: '8px', color: 'var(--primary-light)' }} />
+            <Users size={16} style={{ marginRight: '8px', color: 'var(--primary)' }} />
             COORDENADOR LÍDER + SINDICATO
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', alignItems: 'center' }}>
             <div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>LÍDER</div>
-              <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--primary-light)' }}>
+              <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--primary)' }}>
                 {coordenadores.lider}
               </div>
               {coordenadores.cnpj_lider && (
@@ -342,7 +361,7 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
                   {coordenadores.demais.map((nome) => (
                     <span key={nome} style={{
                       fontSize: '13px', padding: '4px 10px', borderRadius: '9999px',
-                      background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+                      background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-secondary)',
                     }}>{nome}</span>
                   ))}
                 </div>
@@ -359,15 +378,15 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
         {/* Esquerda: Explicação */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
           
-          {/* Sintese LLM */}
-          <div style={{ background: 'linear-gradient(to right, #102034, #1b2b3f)', padding: '24px', borderRadius: '12px', borderLeft: '4px solid var(--primary)' }}>
-            <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--primary-light)', marginBottom: '16px', letterSpacing: '0.05em' }}>
-              <Info size={16} style={{ marginRight: '8px' }} /> SÍNTESE DO AGENTE LLM
+          {/* Sintese LLM — editorial navy block, único momento invertido da página */}
+          <div style={{ background: 'linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%)', padding: '28px 28px', borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 32px -16px rgba(0, 43, 92, 0.45)', position: 'relative', overflow: 'hidden' }}>
+            <div className="flex items-center" style={{ fontFamily: 'var(--font-mono)', fontSize: '10.5px', fontWeight: 600, color: 'rgba(255,255,255,0.7)', marginBottom: '18px', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+              <Info size={14} style={{ marginRight: '8px' }} /> Síntese do Agente LLM
             </div>
-            <div style={{ fontSize: '16px', lineHeight: 1.7, color: '#d3e4fe' }}>
+            <div style={{ fontFamily: 'var(--font-serif)', fontSize: '18px', lineHeight: 1.55, color: '#ffffff', fontWeight: 400, letterSpacing: '-0.005em' }}>
               {xaiLoading
-                ? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Groq…</span>
-                : sintetica || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
+                ? <span style={{ color: 'rgba(255,255,255,0.55)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Groq…</span>
+                : sintetica || <span style={{ color: 'rgba(255,255,255,0.55)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
             </div>
           </div>
 
@@ -387,10 +406,10 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
             <div style={{ height: '350px', width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <BarChart data={waterfallData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="name" tick={{ fill: '#909097', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={['dataMin - 1', 'dataMax + 1']} tick={{ fill: '#909097', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.02)' }} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef1f5" />
+                  <XAxis dataKey="name" tick={{ fill: '#677589', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis domain={['dataMin - 1', 'dataMax + 1']} tick={{ fill: '#677589', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0, 56, 116, 0.04)' }} />
                   {/* Barra transparente para dar o efeito de cascata flutuante */}
                   <Bar dataKey="base" stackId="a" fill="transparent" isAnimationActive={false} />
                   <Bar dataKey="val" stackId="a" isAnimationActive={false}>
@@ -410,12 +429,12 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '6px 14px', alignItems: 'center', fontSize: '13px' }}>
                 {xaiDrivers.map((d) => {
                   const sinal = d.tipo === 'subtracao' ? '−' : d.tipo === 'adicao' ? '+' : '';
-                  const cor = d.tipo === 'base' ? 'var(--primary-light)' : d.tipo === 'subtracao' ? '#ffb4ab' : '#4edea3';
+                  const cor = d.tipo === 'base' ? 'var(--primary)' : d.tipo === 'subtracao' ? 'var(--danger)' : 'var(--success)';
                   const fonte = fonteDoDriver(d.fator);
                   return (
                     <React.Fragment key={d.fator}>
-                      <span style={{ color: 'var(--text-muted)' }}>{d.fator}</span>
-                      <span style={{ color: cor, fontFamily: "'Space Grotesk'", fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>{d.fator}</span>
+                      <span style={{ color: cor, fontFamily: 'var(--font-mono)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {sinal}{d.impacto.toFixed(2)}pp
                       </span>
                       <SeloConfianca nivel={d.confianca} />
@@ -443,8 +462,9 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
                 borderRadius: '9999px',
                 fontSize: '14px',
                 fontWeight: 600,
-                background: oferta.veredito === 'Quente' ? 'rgba(78, 222, 163, 0.12)' : oferta.veredito === 'Morna' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                background: oferta.veredito === 'Quente' ? 'var(--success-soft)' : oferta.veredito === 'Morna' ? 'var(--warning-soft)' : 'var(--danger-soft)',
                 color: oferta.veredito === 'Quente' ? 'var(--success)' : oferta.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)',
+                border: oferta.veredito === 'Quente' ? '1px solid rgba(26, 127, 79, 0.20)' : oferta.veredito === 'Morna' ? '1px solid rgba(184, 111, 0, 0.20)' : '1px solid rgba(180, 35, 24, 0.20)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px'
@@ -460,25 +480,162 @@ function RaioXRF({ idParam }: { idParam: string | null }) {
           </div>
 
           <div style={{ background: 'var(--surface)', padding: '24px', borderRadius: '12px', border: '1px solid var(--border)' }}>
-            <h3 className="flex items-center" style={{ marginBottom: '8px' }}><TrendingUp size={18} style={{ marginRight: '8px' }} /> Histórico do Produto</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>Comportamento da taxa desta oferta nos últimos 12 meses.</p>
-            
-            <div style={{ height: '220px', width: '100%' }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <LineChart data={historico} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="mes" tick={{ fill: '#909097', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={['dataMin - 0.5', 'dataMax + 0.5']} tick={{ fill: '#909097', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ backgroundColor: '#1b2b3f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#d3e4fe' }} />
-                  <Line type="monotone" dataKey="taxa" stroke="var(--primary-light)" strokeWidth={2} dot={{ r: 3, fill: 'var(--primary-light)', strokeWidth: 0 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            {/* R2-pos: posicionamento na curva DI substitui histórico em ofertas
+                primárias. Quando temos posicionamento_curva, mostrar gráfico
+                Curva DI + ★ da oferta no vértice do prazo. */}
+            {posicionamento && historico.length === 0 ? (
+              <PosicionamentoCurvaCard posicionamento={posicionamento} oferta={oferta} />
+            ) : historico.length === 0 ? (
+              <>
+                <h3 className="flex items-center" style={{ marginBottom: '8px' }}><TrendingUp size={18} style={{ marginRight: '8px' }} /> Histórico do Produto</h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '16px' }}>
+                  Comportamento histórico da taxa.
+                </p>
+                <div style={{
+                  height: '220px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  flexDirection: 'column', gap: '8px',
+                  background: 'var(--surface-2)', borderRadius: '8px',
+                  border: '1px dashed var(--border-strong)',
+                  padding: '20px', textAlign: 'center',
+                }}>
+                  <Info size={20} style={{ color: 'var(--text-muted)' }} />
+                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                    Sem histórico — oferta primária
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', maxWidth: 380, lineHeight: 1.5 }}>
+                    Esta oferta foi registrada na CVM (Resolução 160) e ainda está em distribuição
+                    primária. A série histórica fica disponível após a circulação no mercado
+                    secundário.
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3 className="flex items-center" style={{ marginBottom: '8px' }}><TrendingUp size={18} style={{ marginRight: '8px' }} /> Histórico do Produto</h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>Comportamento da taxa desta oferta nos últimos 12 meses.</p>
+                <div style={{ height: '220px', width: '100%' }}>
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                    <LineChart data={historico} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef1f5" />
+                      <XAxis dataKey="mes" tick={{ fill: '#677589', fontSize: 10 }} axisLine={false} tickLine={false} />
+                      <YAxis domain={['dataMin - 0.5', 'dataMax + 0.5']} tick={{ fill: '#677589', fontSize: 10 }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={{ backgroundColor: '#ffffff', border: '1px solid var(--border-strong)', borderRadius: '6px', color: 'var(--text-primary)', boxShadow: '0 8px 24px -8px rgba(11,28,48,0.18)' }} />
+                      <Line type="monotone" dataKey="taxa" stroke="var(--primary)" strokeWidth={2} dot={{ r: 3, fill: 'var(--primary)', strokeWidth: 0 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
+            )}
           </div>
 
         </div>
       </div>
     </div>
+  );
+}
+
+// R2-pos — Posicionamento da oferta primária na curva DI. Substitui o card
+// "Histórico do Produto" pra ofertas primárias (CVM-*), que não têm série
+// secundária. Cada oferta cai num vértice diferente (pelo prazo) — visualização
+// única por oferta + spread implícito vs DI direto no gráfico.
+function PosicionamentoCurvaCard({
+  posicionamento: pos, oferta,
+}: { posicionamento: import('@/src/lib/api').PosicionamentoCurva; oferta: Oferta }) {
+  // Mescla pontos da curva com o ponto da oferta numa série única, ordenada.
+  // Cada item carrega `taxa_di` (curva) ou `taxa_oferta` (marker) — Recharts
+  // renderiza as duas Lines simultaneamente, apenas uma valor preenchido por item.
+  const todosPontos = [
+    ...pos.pontos_curva.map(p => ({ x: p.vertice_anos, taxa_di: p.taxa_di, label: p.contrato })),
+    { x: pos.oferta_vertice_anos, taxa_oferta: pos.oferta_taxa_nominal, label: 'oferta' },
+  ].sort((a, b) => a.x - b.x);
+
+  // Spread implícito = taxa da oferta - taxa DI interpolada no mesmo vértice.
+  // Interpolação linear entre os 2 vértices DI mais próximos.
+  function interpTaxaDI(v: number): number | null {
+    const pts = pos.pontos_curva;
+    if (pts.length === 0) return null;
+    if (v <= pts[0].vertice_anos) return pts[0].taxa_di;
+    if (v >= pts[pts.length - 1].vertice_anos) return pts[pts.length - 1].taxa_di;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (v >= a.vertice_anos && v <= b.vertice_anos) {
+        const t = (v - a.vertice_anos) / (b.vertice_anos - a.vertice_anos);
+        return a.taxa_di + t * (b.taxa_di - a.taxa_di);
+      }
+    }
+    return null;
+  }
+  const diNoVertice = interpTaxaDI(pos.oferta_vertice_anos);
+  const spread = diNoVertice != null ? pos.oferta_taxa_nominal - diNoVertice : null;
+
+  return (
+    <>
+      <h3 className="flex items-center" style={{ marginBottom: '8px' }}>
+        <TrendingUp size={18} style={{ marginRight: '8px' }} /> Posicionamento na Curva DI
+      </h3>
+      <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
+        Onde esta oferta cai na curva DI futura (BCB) pelo vértice equivalente ao prazo.
+        {spread != null && (
+          <>
+            {' '}A oferta paga <strong style={{ color: 'var(--text-primary)' }}>{pos.oferta_taxa_label}</strong>
+            {' ≈ '}<strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{pos.oferta_taxa_nominal.toFixed(2)}% nominal</strong>
+            {' no vértice '}<strong style={{ color: 'var(--text-primary)' }}>{pos.oferta_vertice_anos.toFixed(1)}a</strong>
+            {'; spread implícito vs DI interpolada: '}
+            <strong style={{ color: spread >= 0 ? 'var(--success)' : 'var(--danger)', fontFamily: 'var(--font-mono)' }}>
+              {spread >= 0 ? '+' : ''}{spread.toFixed(2)}pp
+            </strong>.
+          </>
+        )}
+      </p>
+      <div style={{ height: '220px', width: '100%' }}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+          <LineChart data={todosPontos} margin={{ top: 10, right: 16, left: -20, bottom: 5 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef1f5" />
+            <XAxis
+              dataKey="x" type="number"
+              tickFormatter={(v) => `${Number(v).toFixed(0)}a`}
+              tick={{ fill: '#677589', fontSize: 10 }} axisLine={false} tickLine={false}
+              label={{ value: 'Vértice (anos até vencimento)', position: 'insideBottom', offset: -2, style: { fill: '#677589', fontSize: 10 } }}
+            />
+            <YAxis
+              domain={['auto', 'auto']}
+              tickFormatter={(v) => `${Number(v).toFixed(1)}%`}
+              tick={{ fill: '#677589', fontSize: 10 }} axisLine={false} tickLine={false}
+            />
+            <Tooltip
+              contentStyle={{ backgroundColor: '#ffffff', border: '1px solid var(--border-strong)', borderRadius: '6px', color: 'var(--text-primary)', boxShadow: '0 8px 24px -8px rgba(11,28,48,0.18)' }}
+              formatter={(value: any, name: any, item: any) => {
+                if (value == null) return ['', ''];
+                const v = Number(value).toFixed(2) + '%';
+                const n = String(name ?? '');
+                if (n === 'taxa_di') return [v, `DI (${item?.payload?.label ?? ''})`];
+                if (n === 'taxa_oferta') return [v, `★ esta oferta`];
+                return [v, n];
+              }}
+              labelFormatter={(x) => `Vértice ${Number(x).toFixed(2)}a`}
+            />
+            <Line
+              type="monotone" dataKey="taxa_di" stroke="var(--primary)" strokeWidth={2}
+              dot={{ r: 3, fill: 'var(--primary)', strokeWidth: 0 }}
+              connectNulls
+            />
+            <Line
+              type="monotone" dataKey="taxa_oferta" stroke="var(--success)" strokeWidth={0}
+              dot={{ r: 7, fill: 'var(--success)', strokeWidth: 2, stroke: '#fff' }}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{ display: 'flex', gap: '16px', marginTop: '12px', fontSize: '11px', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+        <span><span style={{ display: 'inline-block', width: 12, height: 2, background: 'var(--primary)', verticalAlign: 'middle', marginRight: 4 }}></span> Curva DI (BCB)</span>
+        <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: 'var(--success)', border: '2px solid #fff', verticalAlign: 'middle', marginRight: 4 }}></span> Esta oferta</span>
+        <span style={{ marginLeft: 'auto', fontStyle: 'italic' }}>
+          CDI {pos.cdi_atual.toFixed(2)}% · IPCA 12m {pos.ipca_12m.toFixed(2)}%
+          {pos.extrapolado && <> · <span style={{ color: 'var(--warning)' }}>vértice extrapolado</span></>}
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -523,7 +680,7 @@ function EstruturaR160({ oferta }: { oferta: Oferta }) {
         {preenchidas.map((l) => (
           <React.Fragment key={l.label}>
             <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{l.label}</span>
-            <span style={{ color: 'var(--text)', lineHeight: 1.5 }}>{l.valor}</span>
+            <span style={{ color: 'var(--text-primary)', lineHeight: 1.5 }}>{l.valor}</span>
           </React.Fragment>
         ))}
         {oferta.site_emissor && (
@@ -533,7 +690,7 @@ function EstruturaR160({ oferta }: { oferta: Oferta }) {
               href={oferta.site_emissor.startsWith('http') ? oferta.site_emissor : `https://${oferta.site_emissor}`}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ color: 'var(--primary-light)', wordBreak: 'break-all' }}
+              style={{ color: 'var(--primary)', wordBreak: 'break-all' }}
             >
               {oferta.site_emissor}
             </a>

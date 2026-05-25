@@ -28,9 +28,9 @@ export function ErroFonte({ fonte, mensagem, dica, onRetry }: ErroFonteProps) {
     <div
       role="alert"
       style={{
-        background: 'rgba(245, 158, 11, 0.08)',
-        border: '1px solid rgba(245, 158, 11, 0.35)',
-        borderLeft: '3px solid var(--warning, #F59E0B)',
+        background: 'var(--warning-soft)',
+        border: '1px solid rgba(184, 111, 0, 0.30)',
+        borderLeft: '3px solid var(--warning)',
         borderRadius: '8px',
         padding: '14px 18px',
         margin: '12px 0',
@@ -39,14 +39,14 @@ export function ErroFonte({ fonte, mensagem, dica, onRetry }: ErroFonteProps) {
         alignItems: 'flex-start',
       }}
     >
-      <AlertTriangle size={18} style={{ color: 'var(--warning, #F59E0B)', marginTop: '2px', flexShrink: 0 }} />
-      <div style={{ flex: 1, fontFamily: "'Inter', sans-serif", fontSize: '13px', lineHeight: 1.5 }}>
-        <div style={{ fontWeight: 600, color: 'var(--warning, #F59E0B)', marginBottom: '4px' }}>
+      <AlertTriangle size={18} style={{ color: 'var(--warning)', marginTop: '2px', flexShrink: 0 }} />
+      <div style={{ flex: 1, fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: 1.5 }}>
+        <div style={{ fontWeight: 600, color: 'var(--warning)', marginBottom: '4px' }}>
           {label} indisponível
         </div>
-        {mensagem && <div style={{ color: 'var(--text-secondary, #909097)' }}>{mensagem}</div>}
+        {mensagem && <div style={{ color: 'var(--text-secondary)' }}>{mensagem}</div>}
         {dica && (
-          <div style={{ color: 'var(--text-muted, #909097)', marginTop: '4px', fontSize: '12px' }}>{dica}</div>
+          <div style={{ color: 'var(--text-muted)', marginTop: '4px', fontSize: '12px' }}>{dica}</div>
         )}
       </div>
       {onRetry && (
@@ -54,12 +54,12 @@ export function ErroFonte({ fonte, mensagem, dica, onRetry }: ErroFonteProps) {
           onClick={onRetry}
           style={{
             background: 'transparent',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            color: 'var(--warning, #F59E0B)',
+            border: '1px solid rgba(184, 111, 0, 0.35)',
+            color: 'var(--warning)',
             borderRadius: '6px',
             padding: '6px 10px',
             fontSize: '12px',
-            fontFamily: "'Space Grotesk', sans-serif",
+            fontFamily: 'var(--font-mono)',
             fontWeight: 600,
             cursor: 'pointer',
             display: 'flex',

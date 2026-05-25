@@ -66,15 +66,15 @@ export function DisclaimerModal() {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'linear-gradient(135deg, #102034 0%, #1b2b3f 100%)',
-          border: '1px solid var(--border)',
-          borderRadius: '12px',
+          background: 'var(--surface)',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 'var(--radius-lg)',
           maxWidth: '560px',
           width: '100%',
-          padding: '28px',
-          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)',
+          padding: '32px',
+          boxShadow: '0 24px 64px rgba(11, 28, 48, 0.20), 0 8px 24px rgba(11, 28, 48, 0.08)',
           color: 'var(--text-primary)',
-          fontFamily: "'Inter', sans-serif",
+          fontFamily: 'var(--font-sans)',
           position: 'relative',
         }}
       >
@@ -99,16 +99,17 @@ export function DisclaimerModal() {
           </button>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-          <ShieldAlert size={22} style={{ color: 'var(--warning, #F59E0B)' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
+          <ShieldAlert size={22} style={{ color: 'var(--warning)' }} />
           <h2
             id="disclaimer-modal-title"
             style={{
-              fontFamily: "'Space Grotesk', sans-serif",
-              fontSize: '18px',
-              fontWeight: 600,
+              fontFamily: 'var(--font-serif)',
+              fontSize: '22px',
+              fontWeight: 500,
               margin: 0,
               color: 'var(--text-primary)',
+              letterSpacing: '-0.015em',
             }}
           >
             Aviso regulatório
@@ -146,16 +147,17 @@ export function DisclaimerModal() {
             type="button"
             onClick={aceitar}
             style={{
-              background: 'var(--accent, #0566d9)',
+              background: 'var(--primary)',
               color: '#ffffff',
               border: 'none',
-              borderRadius: '8px',
-              padding: '10px 20px',
-              fontFamily: "'Space Grotesk', sans-serif",
+              borderRadius: 'var(--radius-md)',
+              padding: '10px 22px',
+              fontFamily: 'var(--font-sans)',
               fontSize: '13px',
               fontWeight: 600,
-              letterSpacing: '0.03em',
+              letterSpacing: '0.02em',
               cursor: 'pointer',
+              boxShadow: '0 6px 16px -8px rgba(0, 56, 116, 0.4)',
             }}
           >
             Li e concordo

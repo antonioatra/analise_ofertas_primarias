@@ -618,6 +618,9 @@ export interface OfertaRV {
   tipo_valor_mobiliario: TipoValorMobiliarioRV;
   tipo_oferta: TipoOfertaRV;
   setor: string | null;
+  // D22-polish.15 — CNAE granular (tooltip) + destinação dos recursos (R160).
+  cnae_descricao?: string | null;
+  destinacao_recursos?: string | null;
   coordenador_lider: string | null;
   coordenador_canonico?: string | null;  // D22-polish.10
   // D22-polish.10 — Natureza do R160 (PRIMARIA / SECUNDARIA / MISTA).
@@ -630,6 +633,15 @@ export interface OfertaRV {
   preco_definido: number | null;
   valor_total_ofertado: number | null;
   valor_minimo_aplicacao: number | null;
+  // D22-polish.15 / §6.1 — Termos do prospecto preliminar RV.
+  lockup_meses?: number | null;
+  qtd_acoes_existentes?: number | null;
+  free_float_pos_pct?: number | null;
+  lote_suplementar_pct?: number | null;
+  lote_adicional_pct?: number | null;
+  prospecto_url?: string | null;
+  termos_trecho?: string | null;
+  termos_pagina?: number | null;
   data_inicio: string | null;
   data_fim: string | null;
   data_liquidacao: string | null;

@@ -14,6 +14,9 @@ export default function ScreenerPage() {
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [filtroProduto, setFiltroProduto] = useState('Todos');
   const [filtroRisco, setFiltroRisco] = useState('Todos');
+  const [filtroVeredito, setFiltroVeredito] = useState<'Todos' | 'Quente' | 'Morna' | 'Fria'>('Todos');
+  const [filtroScoreMin, setFiltroScoreMin] = useState<number>(0);
+  const [mostrar, setMostrar] = useState(30);
   const [fonte, setFonte] = useState<'api' | 'mock_demo'>('api');
   const [erro, setErro] = useState<ReturnType<typeof propsDoErro> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,13 +59,32 @@ export default function ScreenerPage() {
 
   const produtos = ['Todos', ...Array.from(new Set(ofertas.map(o => o.produto)))];
   const riscos = ['Todos', 'Conservador', 'Moderado', 'Arrojado'];
+  const vereditos: Array<'Todos' | 'Quente' | 'Morna' | 'Fria'> = ['Todos', 'Quente', 'Morna', 'Fria'];
 
-  const filtradas = ofertas.filter(o => 
-    (filtroProduto === 'Todos' || o.produto === filtroProduto) &&
-    (filtroRisco === 'Todos' || o.perfil_risco === filtroRisco)
-  );
+  const filtradas = ofertas
+    .filter(o =>
+      (filtroProduto === 'Todos' || o.produto === filtroProduto) &&
+      (filtroRisco === 'Todos' || o.perfil_risco === filtroRisco) &&
+      (filtroVeredito === 'Todos' || o.veredito === filtroVeredito) &&
+      (o.score_oportunidade >= filtroScoreMin)
+    )
+    .sort((a, b) => b.score_oportunidade - a.score_oportunidade);
 
-  const mediaTaxa = filtradas.length > 0 ? (filtradas.reduce((acc, curr) => acc + curr.taxa, 0) / filtradas.length).toFixed(2) : 0;
+  // Agrupa por unidade pra evitar mistura de % CDI + IPCA+ + pp na média.
+  const taxaPorUnidade = filtradas.reduce<Record<string, number[]>>((acc, o) => {
+    const u = (o.unidade || '%').trim();
+    (acc[u] ||= []).push(o.taxa);
+    return acc;
+  }, {});
+  const unidadesOrd = Object.entries(taxaPorUnidade).sort((a, b) => b[1].length - a[1].length);
+  const unidadeDominante = unidadesOrd[0]?.[0] ?? '%';
+  const taxasDom = unidadesOrd[0]?.[1] ?? [];
+  const mediaTaxa = taxasDom.length > 0
+    ? (taxasDom.reduce((s, t) => s + t, 0) / taxasDom.length).toFixed(2)
+    : '0.00';
+  const taxaTooltip = unidadesOrd
+    .map(([u, ts]) => `${u} ${(ts.reduce((s, t) => s + t, 0) / ts.length).toFixed(2)} (n=${ts.length})`)
+    .join(' · ');
   const quentes = filtradas.filter(o => o.veredito === 'Quente').length;
   // D19 — detectar quando a lista veio do CVM real (id começa com "CVM-").
   const isCvmReal = ofertas.length > 0 && ofertas[0].id.startsWith('CVM-');
@@ -72,18 +94,19 @@ export default function ScreenerPage() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-          <Filter style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          <Filter style={{ marginRight: '12px', color: 'var(--primary)' }} />
           Screener de Mercado
         </h1>
         <span style={{
-          padding: '6px 14px',
+          padding: '5px 14px',
           borderRadius: '9999px',
-          background: fonte === 'api' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+          background: fonte === 'api' ? 'var(--success-soft)' : 'var(--warning-soft)',
           color: fonte === 'api' ? 'var(--success)' : 'var(--warning)',
-          fontFamily: "'Space Grotesk', sans-serif",
+          border: fonte === 'api' ? '1px solid rgba(26, 127, 79, 0.20)' : '1px solid rgba(184, 111, 0, 0.20)',
+          fontFamily: 'var(--font-mono)',
           fontSize: '11px',
           fontWeight: 600,
-          letterSpacing: '0.04em'
+          letterSpacing: '0.06em'
         }}>{fonte === 'api' ? (isCvmReal ? '● CVM R160 REAL' : '● API') : '○ DEMO MOCK'}</span>
       </div>
       <p style={{ marginBottom: '24px' }}>Agente de ofertas primárias — filtros cruzados, lastro e janela de reserva</p>
@@ -93,8 +116,8 @@ export default function ScreenerPage() {
       {/* D19 — banner de transparência quando a lista vem do CVM R160 real */}
       {isCvmReal && (
         <div style={{
-          background: 'rgba(245, 158, 11, 0.08)',
-          border: '1px solid rgba(245, 158, 11, 0.25)',
+          background: 'var(--warning-soft)',
+          border: '1px solid rgba(184, 111, 0, 0.30)',
           padding: '10px 14px',
           borderRadius: '8px',
           marginBottom: '20px',
@@ -124,15 +147,28 @@ export default function ScreenerPage() {
       <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
         <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>OFERTAS ATIVAS</div>
-          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{filtradas.length}</div>
+          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{filtradas.length}</div>
         </div>
-        <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>TAXA MÉDIA</div>
-          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{mediaTaxa}%</div>
+        <div
+          title={unidadesOrd.length > 1
+            ? `Médias por unidade — não somam:\n${taxaTooltip}`
+            : `Média aritmética em ${unidadeDominante}`}
+          style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)', cursor: unidadesOrd.length > 1 ? 'help' : 'default' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>
+            TAXA MÉDIA {unidadeDominante !== '%' && <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({unidadeDominante})</span>}
+          </div>
+          <div style={{ fontSize: '28px', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+            {mediaTaxa}{unidadeDominante === '%' ? '%' : ''}
+          </div>
+          {unidadesOrd.length > 1 && (
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+              n={taxasDom.length}/{filtradas.length} · +{unidadesOrd.length - 1} unidade{unidadesOrd.length - 1 > 1 ? 's' : ''}
+            </div>
+          )}
         </div>
         <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>OPORTUNIDADES (QUENTES)</div>
-          <div style={{ fontSize: '28px', color: 'var(--success)', fontFamily: "'Space Grotesk'" }}>{quentes}</div>
+          <div style={{ fontSize: '28px', color: 'var(--success)', fontFamily: 'var(--font-mono)' }}>{quentes}</div>
         </div>
       </div>
 
@@ -144,18 +180,34 @@ export default function ScreenerPage() {
         border: '1px solid var(--border)',
         marginBottom: '24px',
         display: 'flex',
-        gap: '24px'
+        gap: '16px',
+        flexWrap: 'wrap',
       }}>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 200px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Produto</label>
-          <select value={filtroProduto} onChange={e => setFiltroProduto(e.target.value)} style={{ width: '100%', padding: '10px', background: 'var(--background)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+          <select value={filtroProduto} onChange={e => { setFiltroProduto(e.target.value); setMostrar(30); }} style={{ width: '100%', padding: '10px', background: 'var(--surface)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: '6px' }}>
             {produtos.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 200px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Perfil de Risco</label>
-          <select value={filtroRisco} onChange={e => setFiltroRisco(e.target.value)} style={{ width: '100%', padding: '10px', background: 'var(--background)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+          <select value={filtroRisco} onChange={e => { setFiltroRisco(e.target.value); setMostrar(30); }} style={{ width: '100%', padding: '10px', background: 'var(--surface)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: '6px' }}>
             {riscos.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+        <div style={{ flex: '1 1 200px' }}>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Veredito</label>
+          <select value={filtroVeredito} onChange={e => { setFiltroVeredito(e.target.value as typeof filtroVeredito); setMostrar(30); }} style={{ width: '100%', padding: '10px', background: 'var(--surface)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: '6px' }}>
+            {vereditos.map(v => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+        <div style={{ flex: '1 1 200px' }}>
+          <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>Score mínimo</label>
+          <select value={filtroScoreMin} onChange={e => { setFiltroScoreMin(Number(e.target.value)); setMostrar(30); }} style={{ width: '100%', padding: '10px', background: 'var(--surface)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: '6px' }}>
+            <option value={0}>Todos</option>
+            <option value={50}>≥ 50 (Morna+)</option>
+            <option value={70}>≥ 70</option>
+            <option value={80}>≥ 80 (Quente+)</option>
           </select>
         </div>
       </div>
@@ -166,20 +218,21 @@ export default function ScreenerPage() {
           position: 'sticky',
           top: '8px',
           zIndex: 10,
-          background: 'linear-gradient(to right, #102034, #1b2b3f)',
-          border: '1px solid var(--primary-light)',
-          borderRadius: '12px',
+          background: 'var(--primary-tint)',
+          border: '1px solid rgba(0, 56, 116, 0.20)',
+          borderRadius: 'var(--radius-lg)',
           padding: '14px 20px',
           marginBottom: '16px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          boxShadow: '0 4px 12px -6px rgba(0, 56, 116, 0.18)',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <GitCompare size={18} color="var(--primary-light)" />
-            <span style={{ fontSize: '14px' }}>
+            <GitCompare size={18} color="var(--primary)" />
+            <span style={{ fontSize: '14px', color: 'var(--text-primary)' }}>
               <strong>{selecionadas.length}/2</strong> selecionada{selecionadas.length === 1 ? '' : 's'} para comparar:{' '}
-              <span style={{ fontFamily: "'Space Grotesk'", color: 'var(--primary-light)' }}>
+              <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--primary)', fontWeight: 600 }}>
                 {selecionadas.join(' vs ')}
               </span>
             </span>
@@ -190,8 +243,8 @@ export default function ScreenerPage() {
               style={{
                 padding: '8px 14px',
                 background: 'transparent',
-                color: 'var(--text-muted)',
-                border: '1px solid var(--border)',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border-strong)',
                 borderRadius: '6px',
                 fontSize: '13px',
                 cursor: 'pointer',
@@ -202,7 +255,7 @@ export default function ScreenerPage() {
               disabled={selecionadas.length !== 2}
               style={{
                 padding: '8px 16px',
-                background: selecionadas.length === 2 ? 'var(--primary)' : 'rgba(255,255,255,0.05)',
+                background: selecionadas.length === 2 ? 'var(--primary)' : 'var(--surface-3)',
                 color: selecionadas.length === 2 ? '#fff' : 'var(--text-muted)',
                 border: 'none',
                 borderRadius: '6px',
@@ -212,6 +265,7 @@ export default function ScreenerPage() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
+                boxShadow: selecionadas.length === 2 ? '0 4px 12px -6px rgba(0, 56, 116, 0.4)' : 'none',
               }}
             >
               Comparar <ArrowUpRight size={14} />
@@ -231,7 +285,13 @@ export default function ScreenerPage() {
               : 'Nenhuma oferta corresponde aos filtros aplicados.'}
             cta={ofertas.length === 0 ? undefined : {
               texto: 'Limpar filtros',
-              onClick: () => { setFiltroProduto('Todos'); setFiltroRisco('Todos'); },
+              onClick: () => {
+                setFiltroProduto('Todos');
+                setFiltroRisco('Todos');
+                setFiltroVeredito('Todos');
+                setFiltroScoreMin(0);
+                setMostrar(30);
+              },
             }}
           />
         ) : (
@@ -250,10 +310,10 @@ export default function ScreenerPage() {
             </tr>
           </thead>
           <tbody>
-            {filtradas.slice(0, 30).map((o, i) => {
+            {filtradas.slice(0, mostrar).map((o, i) => {
               const checada = selecionadas.includes(o.id);
               return (
-                <tr key={i} style={checada ? { background: 'rgba(173, 198, 255, 0.06)' } : {}}>
+                <tr key={i} style={checada ? { background: 'var(--primary-tint)' } : {}}>
                   <td style={{ textAlign: 'center' }}>
                     <input
                       type="checkbox"
@@ -265,7 +325,23 @@ export default function ScreenerPage() {
                   </td>
                   <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
                     {o.instituicao}
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>[{o.rating}]</span>
+                    {/* B6/polish — rating só aparece quando agência publicou.
+                        CVM R160 não distribui rating, então "n/d" = não publicado
+                        (não é erro). Esconder a pílula em vez de exibir "[n/d]"
+                        evita poluir + remove o bug do `[n/d]Financeiro` colado. */}
+                    {o.rating && o.rating !== 'n/d' && (
+                      <span
+                        title="Rating de agência (S&P, Fitch, Moody's)"
+                        style={{
+                          display: 'inline-block', marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 9999, fontSize: 10, fontWeight: 600,
+                          color: 'var(--text-secondary)', background: 'var(--surface-3)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        {o.rating}
+                      </span>
+                    )}
                     {o.setor && (
                       // D22-polish.9 — Pílula de setor (BrasilAPI/CNAE).
                       <span
@@ -273,16 +349,38 @@ export default function ScreenerPage() {
                         style={{
                           display: 'inline-block', marginLeft: 6, padding: '1px 6px',
                           borderRadius: 9999, fontSize: 10, fontWeight: 600,
-                          color: 'var(--text-secondary)', background: 'var(--background)',
+                          color: 'var(--text-secondary)', background: 'var(--surface-3)',
                           border: '1px solid var(--border)', cursor: 'help',
                         }}
                       >
                         {o.setor}
                       </span>
                     )}
+                    {o.coordenador_canonico && (
+                      // B6 — Pílula de coordenador canônico (cobre >80% das ofertas).
+                      // Distinto de `distribuidor` (Literal fechado: BTG/XP/Itaú/Bradesco/Inter).
+                      // Quando `distribuidor=[]`, o líder não é dos 5 do escopo TAPI — mostrar
+                      // o canônico aqui evita que o usuário pense que falta dado.
+                      <span
+                        title={
+                          (o.distribuidor && o.distribuidor.length > 0)
+                            ? `Coordenador líder (canônico)`
+                            : `Coordenador líder: ${o.coordenador_canonico}. Fora dos 5 distribuidores do escopo TAPI (BTG/XP/Itaú/Bradesco/Inter).`
+                        }
+                        style={{
+                          display: 'inline-block', marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 9999, fontSize: 10, fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          background: 'var(--primary-tint)',
+                          border: '1px solid var(--border)', cursor: 'help',
+                        }}
+                      >
+                        {o.coordenador_canonico}
+                      </span>
+                    )}
                   </td>
                   <td>{o.produto}</td>
-                  <td style={{ fontFamily: "'Space Grotesk'" }}>
+                  <td style={{ fontFamily: 'var(--font-mono)' }}>
                     {o.taxa}{o.unidade}
                     {o.taxa_estimada ? (
                       <span
@@ -320,21 +418,22 @@ export default function ScreenerPage() {
                       borderRadius: '9999px',
                       fontSize: '11px',
                       fontWeight: 600,
-                      background: o.veredito === 'Quente' ? 'rgba(78, 222, 163, 0.12)' : o.veredito === 'Morna' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                      color: o.veredito === 'Quente' ? 'var(--success)' : o.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)'
+                      background: o.veredito === 'Quente' ? 'var(--success-soft)' : o.veredito === 'Morna' ? 'var(--warning-soft)' : 'var(--danger-soft)',
+                      color: o.veredito === 'Quente' ? 'var(--success)' : o.veredito === 'Morna' ? 'var(--warning)' : 'var(--danger)',
+                      border: o.veredito === 'Quente' ? '1px solid rgba(26, 127, 79, 0.20)' : o.veredito === 'Morna' ? '1px solid rgba(184, 111, 0, 0.20)' : '1px solid rgba(180, 35, 24, 0.20)',
                     }}>
                       {o.veredito}
                     </span>
                   </td>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: '100px', height: '6px', background: 'var(--background)', borderRadius: '3px' }}>
+                      <div style={{ width: '100px', height: '6px', background: 'var(--surface-3)', borderRadius: '3px' }}>
                         <div style={{
                           width: `${o.score_oportunidade}%`, height: '100%', borderRadius: '3px',
                           background: o.score_oportunidade >= 80 ? 'var(--success)' : o.score_oportunidade >= 50 ? 'var(--warning)' : 'var(--danger)'
                         }} />
                       </div>
-                      <span style={{ fontSize: '13px', fontFamily: "'Space Grotesk'" }}>{o.score_oportunidade}</span>
+                      <span style={{ fontSize: '13px', fontFamily: 'var(--font-mono)' }}>{o.score_oportunidade}</span>
                     </div>
                   </td>
                   <td>
@@ -347,9 +446,42 @@ export default function ScreenerPage() {
             })}
           </tbody>
         </table>
-        {filtradas.length > 30 && (
-          <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', borderTop: '1px solid var(--border)' }}>
-            Exibindo 30 de {filtradas.length} ofertas. Use os filtros para refinar.
+        {filtradas.length > mostrar && (
+          <div style={{ padding: '16px', textAlign: 'center', borderTop: '1px solid var(--border)', display: 'flex', gap: '12px', justifyContent: 'center', alignItems: 'center' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+              Exibindo {mostrar} de {filtradas.length} ofertas (ordenadas por score).
+            </span>
+            <button
+              onClick={() => setMostrar(m => m + 30)}
+              style={{
+                padding: '6px 14px',
+                background: 'var(--primary)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Mostrar mais 30
+            </button>
+            {filtradas.length - mostrar > 30 && (
+              <button
+                onClick={() => setMostrar(filtradas.length)}
+                style={{
+                  padding: '6px 14px',
+                  background: 'transparent',
+                  color: 'var(--text-secondary)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: '6px',
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                }}
+              >
+                Mostrar todas ({filtradas.length})
+              </button>
+            )}
           </div>
         )}
         </>

@@ -85,18 +85,19 @@ export default function EmissoesFIIPage() {
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-          <Building2 style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          <Building2 style={{ marginRight: '12px', color: 'var(--primary)' }} />
           Emissões Primárias de FII
         </h1>
         <span style={{
-          padding: '6px 14px',
+          padding: '5px 14px',
           borderRadius: '9999px',
-          background: cvmReal ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+          background: cvmReal ? 'var(--success-soft)' : 'var(--warning-soft)',
           color: cvmReal ? 'var(--success)' : 'var(--warning)',
-          fontFamily: "'Space Grotesk', sans-serif",
+          border: cvmReal ? '1px solid rgba(26, 127, 79, 0.20)' : '1px solid rgba(184, 111, 0, 0.20)',
+          fontFamily: 'var(--font-mono)',
           fontSize: '11px',
           fontWeight: 600,
-          letterSpacing: '0.04em',
+          letterSpacing: '0.06em',
         }}>
           {cvmReal ? '● CVM R160 REAL' : '○ DEMO MOCK'}
         </span>
@@ -110,8 +111,8 @@ export default function EmissoesFIIPage() {
 
       {cvmReal && (
         <div style={{
-          background: 'rgba(78, 222, 163, 0.06)',
-          border: '1px solid rgba(78, 222, 163, 0.25)',
+          background: 'var(--success-soft)',
+          border: '1px solid rgba(26, 127, 79, 0.25)',
           borderLeft: '3px solid var(--success)',
           borderRadius: '8px',
           padding: '12px 16px',
@@ -123,7 +124,7 @@ export default function EmissoesFIIPage() {
           <strong style={{ color: 'var(--success)' }}>Fonte primária CVM ao vivo.</strong>{' '}
           Estrutura da emissão (emissor, gestor, administrador, volume, datas) vem do R160. VP/cota e
           taxa de administração para FIIs já listados vêm do Informe Mensal Estruturado (campo
-          <code style={{ background: 'var(--background)', padding: '0 4px', borderRadius: 3, margin: '0 2px' }}>Taxa_Administracao_Pagar/PL × 12</code>
+          <code style={{ background: 'var(--surface-3)', padding: '0 4px', borderRadius: 3, margin: '0 2px', fontFamily: 'var(--font-mono)' }}>Taxa_Administracao_Pagar/PL × 12</code>
           como proxy da taxa contratual anualizada). 1ªs emissões saem sem VP/taxa — scoring degrada
           confiança por construção.
         </div>
@@ -133,19 +134,19 @@ export default function EmissoesFIIPage() {
       <div style={{ display: 'flex', gap: '16px', marginBottom: '24px' }}>
         <div style={{ flex: 1, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', padding: '16px' }}>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>EMISSÕES ATIVAS</div>
-          <div style={{ fontFamily: "'Space Grotesk'", fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
             {filtradas.length}
           </div>
         </div>
         <div style={{ flex: 1, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', padding: '16px' }}>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>VOLUME TOTAL OFERTADO</div>
-          <div style={{ fontFamily: "'Space Grotesk'", fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
             {fmtMilhoes(totalVolume)}
           </div>
         </div>
         <div style={{ flex: 1, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '8px', padding: '16px' }}>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>JÁ LISTADOS (NOVA SÉRIE)</div>
-          <div style={{ fontFamily: "'Space Grotesk'", fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '28px', fontWeight: 700, marginTop: '4px' }}>
             {filtradas.filter((e) => e.vp_cota_atual != null).length}
           </div>
         </div>
@@ -183,8 +184,8 @@ export default function EmissoesFIIPage() {
       {selecionadas.length > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-          background: 'rgba(96, 165, 250, 0.08)',
-          border: '1px solid rgba(96, 165, 250, 0.30)',
+          background: 'var(--primary-tint)',
+          border: '1px solid rgba(0, 56, 116, 0.20)',
           borderRadius: '8px',
           padding: '10px 16px',
           marginBottom: '16px',
@@ -257,7 +258,7 @@ export default function EmissoesFIIPage() {
                   key={e.id}
                   style={{
                     borderTop: '1px solid var(--border)',
-                    background: checada ? 'rgba(96, 165, 250, 0.06)' : 'transparent',
+                    background: checada ? 'var(--primary-tint)' : 'transparent',
                   }}
                 >
                   <td style={{ padding: '10px 8px', textAlign: 'center' }}>
@@ -280,7 +281,7 @@ export default function EmissoesFIIPage() {
                   <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontSize: '13px' }}>
                     {e.gestora}
                   </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'center', fontFamily: "'Space Grotesk'", fontSize: '13px' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
                     {e.numero_emissao}ª
                     {naoListado && (
                       <span title="1ª emissão — fundo ainda não opera, VP/taxa adm indisponíveis no informe mensal" style={{ marginLeft: 4, verticalAlign: '-2px', display: 'inline-flex' }}>
@@ -288,16 +289,16 @@ export default function EmissoesFIIPage() {
                       </span>
                     )}
                   </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: "'Space Grotesk'", fontSize: '13px' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
                     {fmtMilhoes(e.volume_total)}
                   </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: "'Space Grotesk'", fontSize: '13px' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
                     {fmtPreco(e.preco_emissao)}
                   </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: "'Space Grotesk'", fontSize: '13px', color: naoListado ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '13px', color: naoListado ? 'var(--text-muted)' : 'var(--text-primary)' }}>
                     {fmtPreco(e.vp_cota_atual)}
                   </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: "'Space Grotesk'", fontSize: '13px', color: naoListado ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '13px', color: naoListado ? 'var(--text-muted)' : 'var(--text-primary)' }}>
                     {fmtTaxa(e.taxa_administracao_pct)}
                   </td>
                 </tr>

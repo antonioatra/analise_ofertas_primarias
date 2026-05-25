@@ -39,10 +39,15 @@ function fmtMilhoes(n: number | null): string {
 }
 
 function fmtQtd(n: number | null): string {
+  // D22-polish.15 — unidade consistente: pt-BR + 1 decimal sempre. Antes a
+  // tabela misturava "5 mil" / "778.6 mi" / "7.5 mi" (ponto + casas variáveis).
+  // Agora vira "5,0 mil" / "778,6 mi" / "7,5 mi" — visualmente alinhado.
   if (n == null) return '—';
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)} bi`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} mi`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)} mil`;
+  const fmt = (v: number, casas = 1) =>
+    v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  if (n >= 1_000_000_000) return `${fmt(n / 1_000_000_000, 2)} bi`;
+  if (n >= 1_000_000) return `${fmt(n / 1_000_000)} mi`;
+  if (n >= 1_000) return `${fmt(n / 1_000)} mil`;
   return n.toLocaleString('pt-BR');
 }
 
@@ -101,16 +106,17 @@ export default function RendaVariavelPage() {
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-          <TrendingUp style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          <TrendingUp style={{ marginRight: '12px', color: 'var(--primary)' }} />
           Renda Variável
         </h1>
         <span
           style={{
             padding: '6px 14px',
             borderRadius: '9999px',
-            background: fonte === 'cvm_real' ? 'rgba(78, 222, 163, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+            background: fonte === 'cvm_real' ? 'var(--success-soft)' : 'var(--warning-soft)',
             color: fonte === 'cvm_real' ? 'var(--success)' : 'var(--warning)',
-            fontFamily: "'Space Grotesk', sans-serif",
+            border: fonte === 'cvm_real' ? '1px solid rgba(26, 127, 79, 0.20)' : '1px solid rgba(184, 111, 0, 0.20)',
+            fontFamily: 'var(--font-mono)',
             fontSize: '11px',
             fontWeight: 600,
             letterSpacing: '0.04em',
@@ -232,32 +238,35 @@ export default function RendaVariavelPage() {
               <tr key={o.id} style={rowStyle}>
                 <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
                   {o.emissor}
-                  {o.coordenador_canonico && (
-                    <span title={o.coordenador_lider ?? ''} style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)', cursor: 'help' }}>
-                      {o.coordenador_canonico}
+                  {o.setor && (
+                    <span
+                      title={o.cnae_descricao ?? 'Setor inferido via CNAE (BrasilAPI)'}
+                      style={{ fontSize: 10, color: 'var(--primary)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--primary-glow)', border: '1px solid rgba(0, 56, 116, 0.20)', cursor: 'help' }}
+                    >
+                      {o.setor}
                     </span>
                   )}
                 </td>
-                <td style={{ fontFamily: "'Space Grotesk'", fontWeight: 600 }}>
+                <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
                   {tickerLabel}
                 </td>
                 <td>
                   <span style={tipoPill(o.tipo_oferta)}>{o.tipo_oferta}</span>
                   {o.natureza_oferta && (
-                    <span title="Natureza R160" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)' }}>
+                    <span title="Natureza R160" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 6, padding: '1px 6px', borderRadius: 9999, background: 'var(--surface-3)', border: '1px solid var(--border)' }}>
                       {o.natureza_oferta === 'primaria' ? 'primária' : o.natureza_oferta === 'secundaria' ? 'secundária' : 'mista'}
                     </span>
                   )}
                   {o.publico_alvo && (
-                    <span title="Público-alvo do prospecto" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4, padding: '1px 6px', borderRadius: 9999, background: 'var(--background)', border: '1px solid var(--border)' }}>
+                    <span title="Público-alvo do prospecto" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4, padding: '1px 6px', borderRadius: 9999, background: 'var(--surface-3)', border: '1px solid var(--border)' }}>
                       {o.publico_alvo}
                     </span>
                   )}
                 </td>
-                <td style={{ fontFamily: "'Space Grotesk'" }}>{fmtMilhoes(o.valor_total_ofertado)}</td>
-                <td style={{ fontFamily: "'Space Grotesk'", fontSize: '12px' }}>{fmtQtd(o.numero_acoes_ofertadas)}</td>
+                <td style={{ fontFamily: 'var(--font-mono)' }}>{fmtMilhoes(o.valor_total_ofertado)}</td>
+                <td style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{fmtQtd(o.numero_acoes_ofertadas)}</td>
                 <td style={{ fontSize: '12px' }} title={o.coordenador_lider ?? ''}>{o.coordenador_canonico || o.coordenador_lider || '—'}</td>
-                <td style={{ fontSize: '12px', fontFamily: "'Space Grotesk'" }}>{fmtData(o.data_inicio)}</td>
+                <td style={{ fontSize: '12px', fontFamily: 'var(--font-mono)' }}>{fmtData(o.data_inicio)}</td>
                 <td>
                   <span style={statusPill(o.status)}>{o.status}</span>
                 </td>
@@ -266,7 +275,7 @@ export default function RendaVariavelPage() {
                     href={`/raio-x?id=${encodeURIComponent(o.id)}&tipo=rv`}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: '4px',
-                      fontSize: '12px', color: 'var(--primary-light)',
+                      fontSize: '12px', color: 'var(--primary)', fontWeight: 600,
                       textDecoration: 'none', whiteSpace: 'nowrap',
                     }}
                     title="Abrir Raio-X (decomposição XAI da atratividade)"
@@ -298,9 +307,9 @@ export default function RendaVariavelPage() {
 const selectStyle: React.CSSProperties = {
   width: '100%',
   padding: '10px',
-  background: 'var(--background)',
+  background: 'var(--surface)',
   color: 'var(--text-primary)',
-  border: '1px solid var(--border)',
+  border: '1px solid var(--border-strong)',
   borderRadius: '6px',
 };
 
@@ -308,19 +317,19 @@ function KpiCard({ label, value, accent }: { label: string; value: string; accen
   return (
     <div style={{ flex: 1, background: 'var(--surface)', padding: '20px', borderRadius: '8px', border: '1px solid var(--border)' }}>
       <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em' }}>{label}</div>
-      <div style={{ fontSize: '28px', color: accent || 'var(--text-primary)', fontFamily: "'Space Grotesk'" }}>{value}</div>
+      <div style={{ fontSize: '28px', color: accent || 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{value}</div>
     </div>
   );
 }
 
 function tipoPill(tipo: string): React.CSSProperties {
-  const map: Record<string, [string, string]> = {
-    IPO: ['rgba(173, 198, 255, 0.12)', 'var(--primary-light)'],
-    'Follow-on': ['rgba(78, 222, 163, 0.12)', 'var(--success)'],
-    'Re-IPO': ['rgba(245, 158, 11, 0.12)', 'var(--warning)'],
-    'Listagem BDR': ['rgba(168, 85, 247, 0.12)', '#c084fc'],
+  const map: Record<string, [string, string, string]> = {
+    IPO: ['var(--primary-glow)', 'var(--primary)', 'rgba(0, 56, 116, 0.20)'],
+    'Follow-on': ['var(--success-soft)', 'var(--success)', 'rgba(26, 127, 79, 0.20)'],
+    'Re-IPO': ['var(--warning-soft)', 'var(--warning)', 'rgba(184, 111, 0, 0.20)'],
+    'Listagem BDR': ['rgba(91, 52, 168, 0.08)', '#5b34a8', 'rgba(91, 52, 168, 0.22)'],
   };
-  const [bg, color] = map[tipo] || ['rgba(255,255,255,0.05)', 'var(--text-secondary)'];
+  const [bg, color, border] = map[tipo] || ['var(--surface-3)', 'var(--text-secondary)', 'var(--border)'];
   return {
     padding: '4px 10px',
     borderRadius: '9999px',
@@ -328,6 +337,7 @@ function tipoPill(tipo: string): React.CSSProperties {
     fontWeight: 600,
     background: bg,
     color,
+    border: `1px solid ${border}`,
   };
 }
 
@@ -335,15 +345,20 @@ function statusPill(status: string): React.CSSProperties {
   const isAtivo = status === 'Em distribuição' || status === 'Registro Concedido';
   const isBook = status.includes('Bookbuilding') || status.includes('análise');
   const bg = isAtivo
-    ? 'rgba(78, 222, 163, 0.12)'
+    ? 'var(--success-soft)'
     : isBook
-    ? 'rgba(245, 158, 11, 0.12)'
-    : 'rgba(148, 163, 184, 0.12)';
+    ? 'var(--warning-soft)'
+    : 'var(--surface-3)';
   const color = isAtivo
     ? 'var(--success)'
     : isBook
     ? 'var(--warning)'
     : 'var(--text-muted)';
+  const border = isAtivo
+    ? 'rgba(26, 127, 79, 0.20)'
+    : isBook
+    ? 'rgba(184, 111, 0, 0.20)'
+    : 'var(--border)';
   return {
     padding: '4px 10px',
     borderRadius: '9999px',
@@ -351,5 +366,6 @@ function statusPill(status: string): React.CSSProperties {
     fontWeight: 600,
     background: bg,
     color,
+    border: `1px solid ${border}`,
   };
 }

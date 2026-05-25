@@ -59,7 +59,7 @@ export default function CopilotoPage() {
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 'calc(100vh - 80px)' }}>
       <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-        <MessageSquare style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+        <MessageSquare style={{ marginRight: '12px', color: 'var(--primary)' }} />
         Co-Piloto AI
       </h1>
       <p style={{ marginBottom: '24px' }}>Assistente analítico contextual integrado ao motor de mercado</p>
@@ -81,7 +81,7 @@ export default function CopilotoPage() {
                 lineHeight: 1.6,
                 whiteSpace: 'pre-wrap'
               }}>
-                {m.role === 'assistant' && <div style={{ fontSize: '13px', color: 'var(--primary-light)', marginBottom: '8px', fontWeight: 600 }}>🤖 Agente</div>}
+                {m.role === 'assistant' && <div style={{ fontSize: '13px', color: 'var(--primary)', marginBottom: '8px', fontWeight: 600 }}>🤖 Agente</div>}
                 {m.role === 'user' && <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.7)', marginBottom: '8px', fontWeight: 600 }}>👤 Você</div>}
                 <div>{m.content}</div>
               </div>
@@ -124,8 +124,8 @@ export default function CopilotoPage() {
             <div style={{ display: 'flex', gap: '8px', marginTop: '12px', overflowX: 'auto', paddingBottom: '4px' }}>
               {sugestoes.map(s => (
                 <button key={s} onClick={() => setInput(s)} style={{
-                  padding: '6px 12px', borderRadius: '9999px', background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.1)', fontSize: '12px', color: 'var(--text-muted)',
+                  padding: '6px 12px', borderRadius: '9999px', background: 'var(--surface)',
+                  border: '1px solid var(--border-strong)', fontSize: '12px', color: 'var(--text-secondary)',
                   whiteSpace: 'nowrap'
                 }}>
                   {s}

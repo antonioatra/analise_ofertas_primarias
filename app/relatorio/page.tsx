@@ -31,6 +31,47 @@ function fmtMilhoes(n: number | null | undefined): string {
   return fmtBRL(n);
 }
 
+// Mini parser de markdown leve — só **bold** + parágrafos (split por \n\n)
+// e quebras simples (split por \n). LLM (Groq) gera resumos/sínteses em
+// markdown leve; sem isto o usuário lê `**RESUMO**` literal no card.
+function RichText({ texto }: { texto: string }) {
+  if (!texto) return null;
+  // Remove markers de bloco padronizados ([RESUMO], [SINTESE], **RESUMO**
+  // sozinho na 1ª linha) — são redundantes com o <h2> do card.
+  const limpo = texto
+    .replace(/^\s*\*?\*?\[?(RESUMO|SINTESE|SÍNTESE)\]?\*?\*?\s*\n+/i, '')
+    .trim();
+  const paragrafos = limpo.split(/\n{2,}/);
+  return (
+    <>
+      {paragrafos.map((p, i) => (
+        <p key={i} style={{ margin: '0 0 12px', lineHeight: 1.6 }}>
+          {renderInline(p)}
+        </p>
+      ))}
+    </>
+  );
+}
+
+// Renderiza inline: **bold** -> <strong>, mantém \n -> <br/>.
+function renderInline(texto: string): React.ReactNode[] {
+  const linhas = texto.split('\n');
+  const out: React.ReactNode[] = [];
+  linhas.forEach((linha, li) => {
+    // split em segmentos pelo padrão **...**
+    const partes = linha.split(/(\*\*[^*]+\*\*)/g);
+    partes.forEach((seg, si) => {
+      if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+        out.push(<strong key={`${li}-${si}`}>{seg.slice(2, -2)}</strong>);
+      } else if (seg) {
+        out.push(<React.Fragment key={`${li}-${si}`}>{seg}</React.Fragment>);
+      }
+    });
+    if (li < linhas.length - 1) out.push(<br key={`br-${li}`} />);
+  });
+  return out;
+}
+
 function fmtDataHora(iso: string): string {
   try {
     return new Date(iso).toLocaleString('pt-BR', {
@@ -93,7 +134,7 @@ export default function RelatorioPage() {
       {/* Cabeçalho — escondido na impressão */}
       <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-          <FileText style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          <FileText style={{ marginRight: '12px', color: 'var(--primary)' }} />
           Relatório Analítico
         </h1>
         <div style={{ display: 'flex', gap: '8px' }}>
@@ -206,13 +247,13 @@ export default function RelatorioPage() {
               className="print-card"
               style={{
                 ...cardStyle,
-                borderLeft: '3px solid var(--primary-light)',
+                borderLeft: '3px solid var(--primary)',
               }}
             >
               <h2>Resumo Executivo</h2>
-              <p style={{ marginTop: '8px', fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }}>
-                {relatorio.resumo_executivo}
-              </p>
+              <div style={{ marginTop: '8px', fontSize: '14px', lineHeight: 1.6, color: 'var(--text-primary)' }}>
+                <RichText texto={relatorio.resumo_executivo} />
+              </div>
             </section>
           )}
 
@@ -247,11 +288,11 @@ export default function RelatorioPage() {
                       const delta = p.hoje - p['90d_atras'];
                       return (
                         <tr key={p.contrato}>
-                          <td style={{ fontFamily: "'Space Grotesk'" }}>{p.contrato}</td>
-                          <td style={{ fontFamily: "'Space Grotesk'" }}>{p.hoje.toFixed(2)}%</td>
-                          <td style={{ fontFamily: "'Space Grotesk'", color: 'var(--text-muted)' }}>{p['30d_atras'].toFixed(2)}%</td>
-                          <td style={{ fontFamily: "'Space Grotesk'", color: 'var(--text-muted)' }}>{p['90d_atras'].toFixed(2)}%</td>
-                          <td style={{ fontFamily: "'Space Grotesk'", color: delta >= 0 ? 'var(--danger)' : 'var(--success)' }}>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>{p.contrato}</td>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>{p.hoje.toFixed(2)}%</td>
+                          <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{p['30d_atras'].toFixed(2)}%</td>
+                          <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{p['90d_atras'].toFixed(2)}%</td>
+                          <td style={{ fontFamily: 'var(--font-mono)', color: delta >= 0 ? 'var(--danger)' : 'var(--success)' }}>
                             {delta >= 0 ? '+' : ''}{delta.toFixed(2)} pp
                           </td>
                         </tr>
@@ -305,10 +346,20 @@ export default function RelatorioPage() {
                       <td><strong>{o.emissor}</strong></td>
                       <td>{o.tipo}</td>
                       <td>{o.indexador}</td>
-                      <td style={{ fontFamily: "'Space Grotesk'" }}>{o.taxa}{o.unidade}</td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>
+                        {o.taxa}{o.unidade}
+                        {o.taxa_estimada && (
+                          <span
+                            title="Taxa estimada — CVM R160 não publica taxa nominal; valor inferido pela heurística por tipo (spread médio do papel sobre o indexador)."
+                            style={{ marginLeft: 4, color: 'var(--warning)', cursor: 'help', fontSize: 11 }}
+                          >ⓘ</span>
+                        )}
+                      </td>
                       <td>{o.prazo_label}</td>
-                      <td>{o.rating}</td>
-                      <td style={{ fontFamily: "'Space Grotesk'" }}>{o.score_oportunidade}</td>
+                      <td title={o.rating === 'n/d' ? 'Sem rating publicado por agência de risco.' : undefined} style={o.rating === 'n/d' ? { color: 'var(--text-muted)' } : undefined}>
+                        {o.rating && o.rating !== 'n/d' ? o.rating : '—'}
+                      </td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>{o.score_oportunidade}</td>
                       <td>{o.veredito}</td>
                     </tr>
                   ))}
@@ -337,14 +388,14 @@ export default function RelatorioPage() {
                   {relatorio.top_ofertas_rv.map((o) => (
                     <tr key={o.id}>
                       <td><strong>{o.emissor}</strong></td>
-                      <td style={{ fontFamily: "'Space Grotesk'" }}>{o.ticker || 'pré-IPO'}</td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>{o.ticker || 'pré-IPO'}</td>
                       <td>{o.tipo_oferta}</td>
-                      <td style={{ fontFamily: "'Space Grotesk'" }}>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>
                         {o.preco_minimo != null && o.preco_maximo != null
                           ? `${fmtBRL(o.preco_minimo)} – ${fmtBRL(o.preco_maximo)}`
                           : '—'}
                       </td>
-                      <td style={{ fontFamily: "'Space Grotesk'" }}>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>
                         {o.cotacao_atual != null ? fmtBRL(o.cotacao_atual) : '—'}
                         {o.delta_24h_pct != null && (
                           <span style={{ fontSize: '10px', marginLeft: '4px', color: o.delta_24h_pct >= 0 ? 'var(--success)' : 'var(--danger)' }}>
@@ -361,8 +412,11 @@ export default function RelatorioPage() {
             </section>
           )}
 
-          {/* §4 Anomalias */}
-          {relatorio.anomalias.length > 0 && (
+          {/* §4 Anomalias — só renderiza se houver flag real (lista vazia em
+              modo CVM real hoje: detector pede `spread_vs_media`, `premio_bps`
+              e drivers XAI por oferta, que dependem de ANBIMA secundário + XAI
+              em lote — declarados v1). Em modo demo, cenário ilustrativo. */}
+          {relatorio.anomalias.length > 0 ? (
             <section data-print-card className="print-card" style={cardStyle}>
               <h2>§4. Anomalias Detectadas</h2>
               <ul style={{ marginTop: '8px', paddingLeft: '18px' }}>
@@ -375,6 +429,17 @@ export default function RelatorioPage() {
                   </li>
                 ))}
               </ul>
+            </section>
+          ) : (
+            <section data-print-card className="print-card" style={{ ...cardStyle, background: 'var(--surface-2)' }}>
+              <h2 style={{ color: 'var(--text-secondary)' }}>§4. Anomalias Detectadas</h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginTop: 8 }}>
+                <em>Sem anomalias detectadas com as fontes disponíveis hoje.</em>{' '}
+                O detector (`spread_vs_tipo` + `residual_emissor` + `prêmio_secundário_top_decil`)
+                exige <strong>ANBIMA secundário</strong> e execução de XAI em lote —
+                declarados pra v1. Em <code>?demo=1</code> a seção mostra um cenário ilustrativo
+                pra exercitar o pipeline de síntese.
+              </p>
             </section>
           )}
 
@@ -403,8 +468,8 @@ export default function RelatorioPage() {
           {/* §6 Síntese Interpretativa */}
           <section data-print-card className="print-card" style={cardStyle}>
             <h2>§6. Síntese Interpretativa</h2>
-            <div style={{ marginTop: '8px', whiteSpace: 'pre-line', fontSize: '14px', lineHeight: 1.6 }}>
-              {relatorio.sintese_executiva}
+            <div style={{ marginTop: '8px', fontSize: '14px', lineHeight: 1.6 }}>
+              <RichText texto={relatorio.sintese_executiva} />
             </div>
           </section>
 
@@ -466,9 +531,9 @@ function chip(active: boolean): React.CSSProperties {
     borderRadius: '9999px',
     fontSize: '12px',
     fontWeight: 500,
-    border: `1px solid ${active ? 'var(--primary-light)' : 'var(--border)'}`,
-    background: active ? 'rgba(173, 198, 255, 0.12)' : 'transparent',
-    color: active ? 'var(--primary-light)' : 'var(--text-secondary)',
+    border: `1px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
+    background: active ? 'var(--primary-glow)' : 'transparent',
+    color: active ? 'var(--primary)' : 'var(--text-secondary)',
     cursor: 'pointer',
   };
 }
@@ -500,14 +565,14 @@ const btnGhost: React.CSSProperties = {
 
 function Indicador({ label, value, sub, fonte }: { label: string; value: string; sub?: string; fonte?: FonteRef }) {
   return (
-    <div style={{ background: 'var(--background)', padding: '12px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+    <div style={{ background: 'var(--surface-2)', padding: '12px', borderRadius: '6px', border: '1px solid var(--border)' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
         <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em' }}>
           {label.toUpperCase()}
         </span>
         {fonte && <VerFonte {...fonte} />}
       </div>
-      <div style={{ fontSize: '20px', fontFamily: "'Space Grotesk'", color: 'var(--text-primary)' }}>
+      <div style={{ fontSize: '20px', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
         {value}
       </div>
       {sub && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{sub}</div>}
@@ -516,12 +581,12 @@ function Indicador({ label, value, sub, fonte }: { label: string; value: string;
 }
 
 function severityPill(sev: string): React.CSSProperties {
-  const map: Record<string, [string, string]> = {
-    alto: ['rgba(239, 68, 68, 0.15)', 'var(--danger)'],
-    medio: ['rgba(245, 158, 11, 0.15)', 'var(--warning)'],
-    baixo: ['rgba(78, 222, 163, 0.12)', 'var(--success)'],
+  const map: Record<string, [string, string, string]> = {
+    alto: ['var(--danger-soft)', 'var(--danger)', 'rgba(180, 35, 24, 0.20)'],
+    medio: ['var(--warning-soft)', 'var(--warning)', 'rgba(184, 111, 0, 0.20)'],
+    baixo: ['var(--success-soft)', 'var(--success)', 'rgba(26, 127, 79, 0.20)'],
   };
-  const [bg, color] = map[sev] || ['rgba(148, 163, 184, 0.12)', 'var(--text-muted)'];
+  const [bg, color, border] = map[sev] || ['var(--surface-3)', 'var(--text-muted)', 'var(--border)'];
   return {
     display: 'inline-block',
     padding: '2px 8px',
@@ -530,6 +595,7 @@ function severityPill(sev: string): React.CSSProperties {
     fontWeight: 600,
     background: bg,
     color,
+    border: `1px solid ${border}`,
     marginLeft: '4px',
   };
 }

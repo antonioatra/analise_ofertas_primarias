@@ -4,9 +4,9 @@ import React from 'react';
 import type { ConfiancaScore } from '@/src/data/mockData';
 
 const CORES: Record<ConfiancaScore, { bg: string; fg: string; border: string }> = {
-  alta:  { bg: 'rgba(78, 222, 163, 0.10)', fg: '#4edea3', border: 'rgba(78, 222, 163, 0.30)' },
-  media: { bg: 'rgba(245, 158, 11, 0.10)', fg: '#f59e0b', border: 'rgba(245, 158, 11, 0.30)' },
-  baixa: { bg: 'rgba(239, 68, 68, 0.10)',  fg: '#ef4444', border: 'rgba(239, 68, 68, 0.30)' },
+  alta:  { bg: 'rgba(26, 127, 79, 0.10)',  fg: '#1a7f4f', border: 'rgba(26, 127, 79, 0.25)' },
+  media: { bg: 'rgba(184, 111, 0, 0.10)',  fg: '#b86f00', border: 'rgba(184, 111, 0, 0.25)' },
+  baixa: { bg: 'rgba(180, 35, 24, 0.10)',  fg: '#b42318', border: 'rgba(180, 35, 24, 0.25)' },
 };
 
 const TOOLTIPS: Record<ConfiancaScore, string> = {

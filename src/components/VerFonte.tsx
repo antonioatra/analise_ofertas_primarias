@@ -101,11 +101,11 @@ export function VerFonte({
           alignItems: 'center',
           gap: 4,
           padding: label ? '2px 6px' : 2,
-          background: aberto ? 'rgba(173, 198, 255, 0.14)' : 'transparent',
+          background: aberto ? 'var(--primary-glow)' : 'transparent',
           border: '1px solid',
-          borderColor: aberto ? 'var(--primary-light)' : 'transparent',
+          borderColor: aberto ? 'var(--primary)' : 'transparent',
           borderRadius: 6,
-          color: 'var(--text-muted)',
+          color: aberto ? 'var(--primary)' : 'var(--text-muted)',
           cursor: 'pointer',
           fontSize: 10,
           letterSpacing: '0.04em',
@@ -128,34 +128,34 @@ export function VerFonte({
             zIndex: 20,
             minWidth: 260,
             maxWidth: 340,
-            background: '#1b2b3f',
-            border: '1px solid rgba(255,255,255,0.12)',
+            background: 'var(--surface)',
+            border: '1px solid var(--border-strong)',
             borderRadius: 8,
-            boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
-            padding: '12px 14px',
-            color: '#d3e4fe',
+            boxShadow: '0 12px 32px -8px rgba(11, 28, 48, 0.20), 0 4px 12px rgba(11, 28, 48, 0.08)',
+            padding: '14px 16px',
+            color: 'var(--text-primary)',
             fontSize: 12,
             textAlign: 'left',
             fontWeight: 400,
             letterSpacing: 'normal',
           }}
         >
-          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--primary-light)', marginBottom: 6 }}>
-            FONTE PRIMÁRIA
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--primary)', marginBottom: 6, textTransform: 'uppercase' }}>
+            Fonte Primária
           </div>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{nome}</div>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4, color: 'var(--text-primary)' }}>{nome}</div>
 
           {descricao && (
-            <div style={{ color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.45 }}>{descricao}</div>
+            <div style={{ color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.45 }}>{descricao}</div>
           )}
 
-          <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8, display: 'grid', gap: 4 }}>
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, display: 'grid', gap: 4 }}>
             {urlClicavel ? (
               <a
                 href={url}
                 target="_blank"
                 rel="noreferrer"
-                style={{ color: 'var(--primary-light)', fontSize: 11, wordBreak: 'break-all' }}
+                style={{ color: 'var(--primary)', fontSize: 11, wordBreak: 'break-all', fontWeight: 500 }}
               >
                 {url}
               </a>
@@ -167,13 +167,13 @@ export function VerFonte({
             )}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: 11, color: 'var(--text-muted)' }}>
-              {dColeta && <span>Coleta: <strong style={{ color: '#d3e4fe' }}>{dColeta}</strong></span>}
-              {dRef && <span>Referência: <strong style={{ color: '#d3e4fe' }}>{dRef}</strong></span>}
+              {dColeta && <span>Coleta: <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{dColeta}</strong></span>}
+              {dRef && <span>Referência: <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{dRef}</strong></span>}
               {typeof amostra === 'number' && (
-                <span>Amostra: <strong style={{ color: '#d3e4fe' }}>{amostra}</strong></span>
+                <span>Amostra: <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{amostra}</strong></span>
               )}
               {confianca && (
-                <span>Confiança: <strong style={{ color: '#d3e4fe' }}>{confianca.toUpperCase()}</strong></span>
+                <span>Confiança: <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{confianca.toUpperCase()}</strong></span>
               )}
             </div>
 

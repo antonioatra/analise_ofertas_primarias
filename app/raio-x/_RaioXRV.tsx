@@ -62,9 +62,37 @@ function fmtBRL(n: number | null): string {
 
 function fmtVolume(n: number | null): string {
   if (n == null) return '—';
-  if (n >= 1e9) return `R$ ${(n / 1e9).toFixed(2)} bi`;
-  if (n >= 1e6) return `R$ ${(n / 1e6).toFixed(0)} mi`;
+  if (n >= 1e9) return `R$ ${(n / 1e9).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} bi`;
+  if (n >= 1e6) return `R$ ${(n / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mi`;
   return fmtBRL(n);
+}
+
+// D22-polish.15 — mesma escala/unidade da tabela /renda-variavel (pt-BR comma,
+// 1 decimal). Usado no contexto "X mi de ações" do AncoraCard.
+function fmtAcoes(n: number | null): string {
+  if (n == null) return '—';
+  const fmt = (v: number, casas = 1) =>
+    v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  if (n >= 1e9) return `${fmt(n / 1e9, 2)} bi`;
+  if (n >= 1e6) return `${fmt(n / 1e6)} mi`;
+  if (n >= 1e3) return `${fmt(n / 1e3)} mil`;
+  return n.toLocaleString('pt-BR');
+}
+
+function PropostoField({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.04em', marginBottom: 4 }}>
+        {label}
+      </div>
+      <div style={{ fontSize: 18, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+        {value}
+      </div>
+      {hint && (
+        <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{hint}</div>
+      )}
+    </div>
+  );
 }
 
 export default function RaioXRV({ idParam }: { idParam: string | null }) {
@@ -156,7 +184,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
         base: 0,
         val: driver.impacto,
         total: driver.impacto,
-        color: '#0566d9',
+        color: '#003874',
         confianca: driver.confianca,
         explicacao: driver.explicacao,
       };
@@ -169,7 +197,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
       base: isAdicao ? prevVal : currentVal,
       val: driver.impacto,
       total: currentVal,
-      color: isAdicao ? '#4edea3' : '#ffb4ab',
+      color: isAdicao ? '#1a7f4f' : '#b42318',
       isPositive: isAdicao,
       confianca: driver.confianca,
       explicacao: driver.explicacao,
@@ -179,7 +207,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
     base: 0,
     val: currentVal,
     total: currentVal,
-    color: '#d3e4fe',
+    color: '#1f5fbf',
     confianca: undefined as any,
     explicacao: undefined as any,
   }]);
@@ -188,7 +216,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
     if (active && payload && payload.length) {
       const { val, color, isPositive, base, confianca, explicacao } = payload[0].payload;
       return (
-        <div style={{ background: '#1b2b3f', padding: '12px', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#d3e4fe', maxWidth: 320 }}>
+        <div style={{ background: 'var(--surface)', padding: '12px', border: '1px solid var(--border-strong)', borderRadius: '6px', color: 'var(--text-primary)', maxWidth: 320, boxShadow: '0 8px 24px -8px rgba(11,28,48,0.18)' }}>
           <p style={{ fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: 6 }}>
             {label} {confianca && <SeloConfianca nivel={confianca} />}
           </p>
@@ -211,7 +239,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
       </a>
 
       <h1 className="flex items-center" style={{ marginBottom: '8px' }}>
-        <FileSearch style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+        <FileSearch style={{ marginRight: '12px', color: 'var(--primary)' }} />
         Raio-X da Oferta — Renda Variável
       </h1>
       <p style={{ marginBottom: '32px' }}>
@@ -232,7 +260,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
             <div style={{ fontSize: '20px', fontWeight: 500 }}>
               {oferta.emissor}
               {oferta.ticker && (
-                <span style={{ fontSize: '13px', color: 'var(--text-muted)', marginLeft: 8, background: 'rgba(255,255,255,0.05)', padding: '2px 6px', borderRadius: '4px' }}>
+                <span style={{ fontSize: '13px', color: 'var(--text-muted)', marginLeft: 8, background: 'var(--surface-3)', padding: '2px 6px', borderRadius: '4px' }}>
                   {oferta.ticker}
                 </span>
               )}
@@ -244,7 +272,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
           </div>
           <div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>FAIXA DE PREÇO</div>
-            <div style={{ fontSize: '20px', fontWeight: 500, fontFamily: "'Space Grotesk'" }}>{faixa}</div>
+            <div style={{ fontSize: '20px', fontWeight: 500, fontFamily: 'var(--font-mono)' }}>{faixa}</div>
           </div>
         </div>
 
@@ -255,7 +283,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
             {/* D18 — faixa/atratividade ancorada no prospecto (R160 + dossiê) */}
             <VerFonte {...FONTES.CVM_R160} descricao={`Oferta RV ${oferta.id} no Sistema de Ofertas (R160). Faixa e atributos do prospecto preliminar.`} />
           </div>
-          <div style={{ fontSize: '32px', fontWeight: 700, color: 'var(--primary-light)', fontFamily: "'Space Grotesk'" }}>
+          <div style={{ fontSize: '34px', fontWeight: 500, color: 'var(--primary)', fontFamily: 'var(--font-serif)', letterSpacing: '-0.02em' }}>
             {hasXai ? `${atratividade.toFixed(0)} pts` : '—'}
           </div>
         </div>
@@ -268,7 +296,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
           label="VOLUME OFERTADO"
           valor={fmtVolume(oferta.valor_total_ofertado)}
           contexto={oferta.numero_acoes_ofertadas
-            ? `${(oferta.numero_acoes_ofertadas / 1e6).toFixed(1)} mi de ações`
+            ? `${fmtAcoes(oferta.numero_acoes_ofertadas)} de ações`
             : null}
         />
         <AncoraCard
@@ -292,13 +320,13 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
           border: '1px solid var(--border)', marginBottom: '32px',
         }}>
           <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '12px', letterSpacing: '0.05em' }}>
-            <Users size={16} style={{ marginRight: '8px', color: 'var(--primary-light)' }} />
+            <Users size={16} style={{ marginRight: '8px', color: 'var(--primary)' }} />
             COORDENADOR LÍDER + SINDICATO
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', alignItems: 'center' }}>
             <div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>LÍDER</div>
-              <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--primary-light)' }}>{coordenadores.lider}</div>
+              <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--primary)' }}>{coordenadores.lider}</div>
               {coordenadores.cnpj_lider && (
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>CNPJ {coordenadores.cnpj_lider}</div>
               )}
@@ -312,7 +340,7 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
                   {coordenadores.demais.map((nome) => (
                     <span key={nome} style={{
                       fontSize: '13px', padding: '4px 10px', borderRadius: '9999px',
-                      background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+                      background: 'var(--surface-3)', border: '1px solid var(--border)',
                     }}>{nome}</span>
                   ))}
                 </div>
@@ -322,18 +350,114 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
         </div>
       )}
 
-      {/* Síntese LLM */}
-      <div style={{
-        background: 'linear-gradient(to right, #102034, #1b2b3f)', padding: '24px',
-        borderRadius: '12px', borderLeft: '4px solid var(--primary)', marginBottom: '32px',
-      }}>
-        <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--primary-light)', marginBottom: '16px', letterSpacing: '0.05em' }}>
-          <Info size={16} style={{ marginRight: '8px' }} /> SÍNTESE DO AGENTE LLM
+      {/* 6.1 — Dados do Prospecto (faixa, lock-up, diluição, lote, destinação).
+          Mostrado quando o pipeline D22g RV já gravou extração 'OK' para esta
+          oferta. Citação (trecho/página) vem do PDF; link abre o prospecto. */}
+      {(oferta.lockup_meses != null
+        || oferta.qtd_acoes_existentes != null
+        || oferta.free_float_pos_pct != null
+        || oferta.lote_suplementar_pct != null
+        || oferta.lote_adicional_pct != null
+        || oferta.destinacao_recursos
+        || oferta.termos_trecho) && (
+        <div style={{
+          background: 'var(--surface)', padding: '20px 24px', borderRadius: '12px',
+          border: '1px solid var(--border)', marginBottom: '32px',
+        }}>
+          <div className="flex items-center" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '14px', letterSpacing: '0.05em' }}>
+            <FileSearch size={16} style={{ marginRight: '8px', color: 'var(--success)' }} />
+            DADOS DO PROSPECTO
+            <span style={{
+              marginLeft: 10, padding: '2px 8px', borderRadius: 9999,
+              background: 'var(--success-soft)', color: 'var(--success)',
+              border: '1px solid rgba(26, 127, 79, 0.20)',
+              fontSize: 10, fontWeight: 600, letterSpacing: '0.04em',
+            }}>
+              ✔ extraído via LLM (Groq 70B + instructor)
+            </span>
+            {oferta.termos_pagina != null && (
+              <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--text-muted)', fontWeight: 400 }}>
+                · pg {oferta.termos_pagina}
+              </span>
+            )}
+            {oferta.prospecto_url && (
+              <a
+                href={oferta.prospecto_url} target="_blank" rel="noopener noreferrer"
+                style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--primary)', textDecoration: 'none', fontWeight: 600 }}
+              >
+                Abrir PDF →
+              </a>
+            )}
+          </div>
+
+          <div style={{
+            display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+            gap: '12px', marginBottom: oferta.destinacao_recursos || oferta.termos_trecho ? '16px' : 0,
+          }}>
+            {oferta.lockup_meses != null && (
+              <PropostoField label="Lock-up controlador" value={`${oferta.lockup_meses} meses`} />
+            )}
+            {oferta.free_float_pos_pct != null && (
+              <PropostoField label="Free float pós-oferta" value={`${oferta.free_float_pos_pct.toFixed(1)}%`} />
+            )}
+            {oferta.qtd_acoes_existentes != null && oferta.numero_acoes_ofertadas != null && (
+              <PropostoField
+                label="Diluição"
+                value={`${((oferta.numero_acoes_ofertadas / (oferta.qtd_acoes_existentes + oferta.numero_acoes_ofertadas)) * 100).toFixed(1)}%`}
+                hint={`${fmtAcoes(oferta.numero_acoes_ofertadas)} / ${fmtAcoes(oferta.qtd_acoes_existentes + oferta.numero_acoes_ofertadas)}`}
+              />
+            )}
+            {oferta.lote_suplementar_pct != null && (
+              <PropostoField label="Lote suplementar" value={`até ${oferta.lote_suplementar_pct.toFixed(0)}%`} hint="greenshoe" />
+            )}
+            {oferta.lote_adicional_pct != null && (
+              <PropostoField label="Lote adicional" value={`até ${oferta.lote_adicional_pct.toFixed(0)}%`} hint="hot issue" />
+            )}
+          </div>
+
+          {oferta.destinacao_recursos && (
+            <div style={{ marginTop: '8px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, letterSpacing: '0.04em' }}>
+                DESTINAÇÃO DOS RECURSOS
+              </div>
+              <div style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+                {oferta.destinacao_recursos}
+              </div>
+            </div>
+          )}
+
+          {oferta.termos_trecho && (
+            <div style={{
+              marginTop: '14px', padding: '10px 14px', borderRadius: '6px',
+              background: 'var(--surface-2)', borderLeft: '3px solid var(--success)',
+              fontFamily: 'var(--font-serif)',
+              fontSize: '13.5px', fontStyle: 'italic', color: 'var(--text-primary)',
+              lineHeight: 1.55,
+            }}>
+              “{oferta.termos_trecho}”
+              {oferta.termos_pagina != null && (
+                <span style={{ marginLeft: 6, fontStyle: 'normal', color: 'var(--text-muted)' }}>
+                  — pg {oferta.termos_pagina}
+                </span>
+              )}
+            </div>
+          )}
         </div>
-        <div style={{ fontSize: '16px', lineHeight: 1.7, color: '#d3e4fe' }}>
+      )}
+
+      {/* Síntese LLM — editorial navy block, único momento invertido da página */}
+      <div style={{
+        background: 'linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%)', padding: '28px',
+        borderRadius: 'var(--radius-lg)', marginBottom: '32px',
+        boxShadow: '0 12px 32px -16px rgba(0, 43, 92, 0.45)',
+      }}>
+        <div className="flex items-center" style={{ fontFamily: 'var(--font-mono)', fontSize: '10.5px', fontWeight: 600, color: 'rgba(255,255,255,0.7)', marginBottom: '18px', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+          <Info size={14} style={{ marginRight: '8px' }} /> Síntese do Agente LLM
+        </div>
+        <div style={{ fontFamily: 'var(--font-serif)', fontSize: '18px', lineHeight: 1.55, color: '#ffffff', fontWeight: 400, letterSpacing: '-0.005em' }}>
           {xaiLoading
-            ? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Groq…</span>
-            : sintetica || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
+            ? <span style={{ color: 'rgba(255,255,255,0.55)', fontStyle: 'italic' }}>Síntese sendo gerada pelo Groq…</span>
+            : sintetica || <span style={{ color: 'rgba(255,255,255,0.55)', fontStyle: 'italic' }}>Síntese indisponível.</span>}
         </div>
       </div>
 
@@ -357,10 +481,10 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
             <div style={{ height: '380px', width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <BarChart data={waterfallData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="name" tick={{ fill: '#909097', fontSize: 11 }} axisLine={false} tickLine={false} interval={0} angle={-12} textAnchor="end" height={70} />
-                  <YAxis domain={[0, 100]} tick={{ fill: '#909097', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.02)' }} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef1f5" />
+                  <XAxis dataKey="name" tick={{ fill: '#677589', fontSize: 11 }} axisLine={false} tickLine={false} interval={0} angle={-12} textAnchor="end" height={70} />
+                  <YAxis domain={[0, 100]} tick={{ fill: '#677589', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0, 56, 116, 0.04)' }} />
                   <Bar dataKey="base" stackId="a" fill="transparent" isAnimationActive={false} />
                   <Bar dataKey="val" stackId="a" isAnimationActive={false}>
                     {waterfallData.map((entry, index) => (
@@ -378,12 +502,12 @@ export default function RaioXRV({ idParam }: { idParam: string | null }) {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '6px 14px', alignItems: 'center', fontSize: '13px' }}>
                 {xaiDrivers.map((d) => {
                   const sinal = d.tipo === 'subtracao' ? '−' : d.tipo === 'adicao' ? '+' : '';
-                  const cor = d.tipo === 'base' ? 'var(--primary-light)' : d.tipo === 'subtracao' ? '#ffb4ab' : '#4edea3';
+                  const cor = d.tipo === 'base' ? 'var(--primary)' : d.tipo === 'subtracao' ? 'var(--danger)' : 'var(--success)';
                   const fonte = fonteDoDriverRV(d.fator);
                   return (
                     <React.Fragment key={d.fator}>
-                      <span style={{ color: 'var(--text-muted)' }}>{d.fator}</span>
-                      <span style={{ color: cor, fontFamily: "'Space Grotesk'", fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>{d.fator}</span>
+                      <span style={{ color: cor, fontFamily: 'var(--font-mono)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {sinal}{d.impacto.toFixed(1)} pts
                       </span>
                       <SeloConfianca nivel={d.confianca} />
@@ -410,10 +534,10 @@ function AncoraCard({ icone, label, valor, contexto }: {
   return (
     <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '12px', border: '1px solid var(--border)' }}>
       <div className="flex items-center" style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.05em', marginBottom: '8px' }}>
-        <span style={{ marginRight: '8px', color: 'var(--primary-light)' }}>{icone}</span>
+        <span style={{ marginRight: '8px', color: 'var(--primary)' }}>{icone}</span>
         {label}
       </div>
-      <div style={{ fontSize: '20px', fontFamily: "'Space Grotesk'", fontWeight: 500 }}>{valor}</div>
+      <div style={{ fontSize: '20px', fontFamily: 'var(--font-mono)', fontWeight: 500 }}>{valor}</div>
       {contexto && (
         <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{contexto}</div>
       )}

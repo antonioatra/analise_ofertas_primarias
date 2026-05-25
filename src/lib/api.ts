@@ -46,6 +46,16 @@ export interface InsightsResponse {
   fonte_macro: 'bcb_real' | 'mock' | 'mock_demo';
 }
 
+export interface PosicionamentoCurva {
+  pontos_curva: Array<{ contrato: string; vertice_anos: number; taxa_di: number }>;
+  oferta_vertice_anos: number;
+  oferta_taxa_nominal: number;
+  oferta_taxa_label: string;
+  cdi_atual: number;
+  ipca_12m: number;
+  extrapolado: boolean;
+}
+
 export interface XAIResponse {
   oferta_id: string;
   sintetica_llm: string;
@@ -57,6 +67,8 @@ export interface XAIResponse {
     cnpj_lider: string | null;
     demais: string[];
   } | null;
+  // R2-pos — substitui o histórico stub em ofertas primárias CVM.
+  posicionamento_curva?: PosicionamentoCurva | null;
 }
 
 export interface PrimarioSecundarioResponse {
@@ -287,9 +299,13 @@ export function fetchOfertasRV(filters: RVFilters = {}, signal?: AbortSignal) {
 export const fetchOfertaRV = (id: string, signal?: AbortSignal) =>
   apiGet<OfertaRV>(`/api/v1/offer-rv/${encodeURIComponent(id)}`, signal);
 
-// 20s aqui pelos mesmos motivos do RF: chama Groq + CVM ao vivo.
+// 60s aqui: além de Groq + CVM (oferta individual), o XAI RV agora consome
+// `_distribuicoes_rv()` no backend que faz `fetch_ofertas_rv_cvm` histórico
+// (cold start ~50s na primeira chamada do processo, depois cache 15min).
+// Sem timeout estendido o frontend aborta antes do cache esquentar, e a
+// próxima request bate no cold start de novo (cache nunca popula via UI).
 export const fetchXairv = (id: string, signal?: AbortSignal) =>
-  apiGet<XAIResponse>(`/api/v1/offer-rv/${encodeURIComponent(id)}/xai`, signal, 20_000);
+  apiGet<XAIResponse>(`/api/v1/offer-rv/${encodeURIComponent(id)}/xai`, signal, 60_000);
 
 // Relatório Analítico
 

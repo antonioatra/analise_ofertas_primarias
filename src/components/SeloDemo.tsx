@@ -23,17 +23,17 @@ export function SeloDemo() {
     <div
       role="status"
       style={{
-        background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(239, 68, 68, 0.10))',
-        borderBottom: '1px solid rgba(245, 158, 11, 0.45)',
+        background: 'linear-gradient(90deg, rgba(184, 111, 0, 0.12), rgba(180, 35, 24, 0.06))',
+        borderBottom: '1px solid rgba(184, 111, 0, 0.30)',
         padding: '8px 24px',
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
-        color: 'var(--warning, #F59E0B)',
-        fontFamily: "'Space Grotesk', sans-serif",
-        fontSize: '12px',
+        color: 'var(--warning)',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '11px',
         fontWeight: 700,
-        letterSpacing: '0.06em',
+        letterSpacing: '0.10em',
         textTransform: 'uppercase',
       }}
     >
@@ -60,19 +60,19 @@ export function SeloDemoToggle() {
       style={{
         marginTop: '12px',
         width: '100%',
-        background: ativo ? 'rgba(245, 158, 11, 0.12)' : 'transparent',
-        border: `1px solid ${ativo ? 'rgba(245, 158, 11, 0.45)' : 'var(--border)'}`,
+        background: ativo ? 'var(--warning-soft)' : 'transparent',
+        border: `1px solid ${ativo ? 'rgba(184, 111, 0, 0.35)' : 'var(--border)'}`,
         borderRadius: '6px',
         padding: '8px 10px',
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        color: ativo ? 'var(--warning, #F59E0B)' : 'var(--text-secondary)',
-        fontFamily: "'Space Grotesk', sans-serif",
-        fontSize: '11px',
+        color: ativo ? 'var(--warning)' : 'var(--text-secondary)',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '10.5px',
         fontWeight: 600,
-        letterSpacing: '0.04em',
+        letterSpacing: '0.08em',
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -83,7 +83,7 @@ export function SeloDemoToggle() {
           width: '28px',
           height: '14px',
           borderRadius: '9999px',
-          background: ativo ? 'var(--warning, #F59E0B)' : 'rgba(255,255,255,0.10)',
+          background: ativo ? 'var(--warning)' : 'var(--surface-3)',
           position: 'relative',
           transition: 'background 0.2s',
         }}

@@ -1,46 +1,62 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Manrope:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
-  /* Surfaces */
-  --background: #031427;
-  --surface: #0b1c30;
-  --surface-2: #102034;
-  --surface-3: #1b2b3f;
-  --surface-hover: #1b2b3f;
+  /* ============================================================
+     BTG-inspired light theme
+     White-dominant surfaces, deep BTG navy as brand
+     ============================================================ */
 
-  /* Brand */
-  --primary: #0566d9;
-  --primary-light: #adc6ff;
-  --primary-glow: rgba(5, 102, 217, 0.18);
+  /* Surfaces */
+  --background: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;        /* off-white panels */
+  --surface-3: #eef1f5;        /* subtle fill for hovers / table headers */
+  --surface-hover: #f1f4f8;
+  --surface-ink: #002b5c;      /* deep navy for inverted surfaces (sidebar, banners) */
+
+  /* Brand — BTG navy */
+  --primary: #003874;
+  --primary-dark: #002b5c;
+  --primary-light: #1f5fbf;
+  --primary-glow: rgba(0, 56, 116, 0.08);
+  --primary-tint: #eaf0f8;     /* very pale navy wash */
+
+  /* Editorial accent (used sparingly, like the BTG gold/sand) */
+  --accent: #b08a3e;
+  --accent-soft: rgba(176, 138, 62, 0.10);
 
   /* Text */
-  --text-primary: #d3e4fe;
-  --text-secondary: #c6c6cd;
-  --text-muted: #909097;
-  --text-faint: #5a6677;
+  --text-primary: #0b1c30;     /* near-black with navy bias */
+  --text-secondary: #38465c;
+  --text-muted: #677589;
+  --text-faint: #9aa6b8;
+  --text-on-ink: #e8eef7;      /* used on navy surfaces */
 
   /* Semantic */
-  --success: #4edea3;
-  --success-soft: rgba(78, 222, 163, 0.12);
-  --warning: #f59e0b;
-  --warning-soft: rgba(245, 158, 11, 0.12);
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.12);
+  --success: #1a7f4f;
+  --success-soft: rgba(26, 127, 79, 0.10);
+  --warning: #b86f00;
+  --warning-soft: rgba(184, 111, 0, 0.10);
+  --danger: #b42318;
+  --danger-soft: rgba(180, 35, 24, 0.08);
 
-  /* Borders */
-  --border: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.10);
-  --border-hover: rgba(255, 255, 255, 0.16);
+  /* Borders — hairlines */
+  --border: #e6e8ec;
+  --border-strong: #d4d8e0;
+  --border-hover: #b8c0cc;
+  --border-ink: rgba(255, 255, 255, 0.12);
 
   /* Misc */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-soft: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 28px -18px rgba(0, 0, 0, 0.6);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-soft: 0 1px 2px rgba(11, 28, 48, 0.04), 0 1px 0 rgba(11, 28, 48, 0.02);
+  --shadow-card: 0 1px 3px rgba(11, 28, 48, 0.04), 0 8px 24px -16px rgba(11, 28, 48, 0.08);
   --transition: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Space Grotesk', 'JetBrains Mono', monospace;
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Fraunces', 'Source Serif 4', Georgia, serif;
+  --font-mono: 'JetBrains Mono', 'Space Grotesk', monospace;
 }
 
 * {
@@ -58,26 +74,29 @@ html, body {
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'ss01', 'cv11';
 }
 
 h1, h2, h3, h4, h5, h6 {
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  letter-spacing: -0.01em;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-feature-settings: 'ss01';
 }
 
-h1 { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
-h2 { font-size: 22px; font-weight: 600; line-height: 1.25; }
-h3 { font-size: 17px; font-weight: 600; line-height: 1.3; }
+h1 { font-size: 32px; font-weight: 500; line-height: 1.15; letter-spacing: -0.025em; }
+h2 { font-size: 24px; font-weight: 500; line-height: 1.2; letter-spacing: -0.02em; }
+h3 { font-size: 18px; font-weight: 500; line-height: 1.3; letter-spacing: -0.015em; }
 
-p { color: var(--text-muted); font-size: 14px; line-height: 1.6; }
+p { color: var(--text-secondary); font-size: 14px; line-height: 1.65; }
 
 a {
-  color: var(--primary-light);
+  color: var(--primary);
   text-decoration: none;
   transition: color var(--transition);
 }
-a:hover { color: #d4e0ff; }
+a:hover { color: var(--primary-dark); text-decoration: underline; text-underline-offset: 3px; }
 
 button {
   cursor: pointer;
@@ -100,32 +119,34 @@ th, td {
 }
 th {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--surface-3);
+  border-bottom: 1px solid var(--border-strong);
 }
 td {
   font-size: 14px;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 tbody tr {
   transition: background var(--transition);
 }
 tbody tr:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-2);
   cursor: pointer;
 }
 
 /* Scrollbar */
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #26364a; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #3a4c66; }
+::-webkit-scrollbar-thumb { background: #cdd3dc; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #aab2bf; }
 
 /* ---------- utilities ---------- */
+.font-serif { font-family: var(--font-serif); }
 .font-mono { font-family: var(--font-mono); }
 .text-muted { color: var(--text-muted); }
 .text-faint { color: var(--text-faint); }
@@ -133,7 +154,7 @@ tbody tr:hover {
 .text-success { color: var(--success); }
 .text-warning { color: var(--warning); }
 .text-danger { color: var(--danger); }
-.text-accent { color: var(--primary-light); }
+.text-accent { color: var(--primary); }
 
 .flex { display: flex; }
 .inline-flex { display: inline-flex; }
@@ -162,7 +183,7 @@ tbody tr:hover {
 .mb-8 { margin-bottom: 32px; }
 
 .w-full { width: 100%; }
-.uppercase { text-transform: uppercase; letter-spacing: 0.06em; }
+.uppercase { text-transform: uppercase; letter-spacing: 0.08em; }
 .text-xs { font-size: 11px; }
 .text-sm { font-size: 13px; }
 .text-md { font-size: 15px; }
@@ -181,15 +202,16 @@ tbody tr:hover {
 }
 
 .card {
-  background: linear-gradient(180deg, var(--surface-2) 0%, #0d1c2f 100%);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 24px;
-  box-shadow: var(--shadow-soft);
-  transition: border-color var(--transition), transform var(--transition);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--transition), box-shadow var(--transition);
 }
 .card-hover:hover {
   border-color: var(--border-hover);
+  box-shadow: 0 1px 3px rgba(11, 28, 48, 0.06), 0 12px 28px -16px rgba(11, 28, 48, 0.12);
 }
 .card-compact { padding: 16px 20px; }
 .card-flush { padding: 0; overflow: hidden; }
@@ -203,20 +225,21 @@ tbody tr:hover {
 
 .label-overline {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.10em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 
 .value-data {
-  font-family: var(--font-mono);
-  font-size: 28px;
+  font-family: var(--font-serif);
+  font-size: 30px;
   font-weight: 500;
   color: var(--text-primary);
   line-height: 1.1;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  font-feature-settings: 'tnum', 'ss01';
 }
 
 /* Pills / Tags */
@@ -227,19 +250,19 @@ tbody tr:hover {
   padding: 4px 10px;
   border-radius: 9999px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-3);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   white-space: nowrap;
 }
-.pill-success { background: var(--success-soft); color: var(--success); border-color: rgba(78, 222, 163, 0.18); }
-.pill-warning { background: var(--warning-soft); color: var(--warning); border-color: rgba(245, 158, 11, 0.18); }
-.pill-danger  { background: var(--danger-soft);  color: var(--danger);  border-color: rgba(239, 68, 68, 0.18); }
-.pill-accent  { background: var(--primary-glow); color: var(--primary-light); border-color: rgba(5, 102, 217, 0.30); }
+.pill-success { background: var(--success-soft); color: var(--success); border-color: rgba(26, 127, 79, 0.20); }
+.pill-warning { background: var(--warning-soft); color: var(--warning); border-color: rgba(184, 111, 0, 0.20); }
+.pill-danger  { background: var(--danger-soft);  color: var(--danger);  border-color: rgba(180, 35, 24, 0.20); }
+.pill-accent  { background: var(--primary-glow); color: var(--primary); border-color: rgba(0, 56, 116, 0.20); }
 
 /* Buttons */
 .btn {
@@ -247,37 +270,39 @@ tbody tr:hover {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 16px;
+  padding: 10px 18px;
   border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
   font-family: inherit;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
 }
-.btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-primary); }
+.btn:hover { background: var(--surface-2); border-color: var(--border-hover); }
 
 .btn-primary {
   background: var(--primary);
   color: #fff;
   border-color: var(--primary);
 }
-.btn-primary:hover { background: #1471e3; border-color: #1471e3; transform: translateY(-1px); }
+.btn-primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); transform: translateY(-1px); box-shadow: 0 6px 16px -8px rgba(0, 56, 116, 0.4); }
 
 .btn-ghost {
   background: transparent;
   border-color: var(--border-strong);
   color: var(--text-secondary);
 }
-.btn-ghost:hover { border-color: var(--border-hover); color: var(--text-primary); background: rgba(255, 255, 255, 0.02); }
+.btn-ghost:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-glow); }
 
 .btn-icon {
   padding: 8px;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
+  border-color: transparent;
+  background: transparent;
 }
-.btn-icon:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+.btn-icon:hover { color: var(--primary); background: var(--surface-3); }
 
 .btn-block { width: 100%; }
 
@@ -287,7 +312,7 @@ tbody tr:hover {
   padding: 10px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
-  background: var(--background);
+  background: var(--surface);
   color: var(--text-primary);
   font-size: 14px;
   font-family: inherit;
@@ -296,11 +321,11 @@ tbody tr:hover {
 }
 .input:focus, .select:focus {
   outline: none;
-  border-color: rgba(5, 102, 217, 0.6);
+  border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-glow);
 }
 .select {
-  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23909097' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23677589' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 36px;
@@ -310,9 +335,9 @@ tbody tr:hover {
   display: block;
   margin-bottom: 8px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
@@ -354,8 +379,8 @@ tbody tr:hover {
   animation: pulse-dot 2s ease-in-out infinite;
 }
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(78, 222, 163, 0.4); }
-  50% { opacity: 0.6; box-shadow: 0 0 0 6px rgba(78, 222, 163, 0); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(26, 127, 79, 0.4); }
+  50% { opacity: 0.6; box-shadow: 0 0 0 6px rgba(26, 127, 79, 0); }
 }
 
 /* AI pulse for icon */
@@ -406,16 +431,16 @@ tbody tr:hover {
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
 }
-.banner-warning { border-color: rgba(245, 158, 11, 0.25); background: rgba(245, 158, 11, 0.06); }
-.banner-danger  { border-color: rgba(239, 68, 68, 0.25);  background: rgba(239, 68, 68, 0.06); }
-.banner-success { border-color: rgba(78, 222, 163, 0.20); background: rgba(78, 222, 163, 0.05); }
-.banner-accent  { border-color: rgba(5, 102, 217, 0.30);  background: var(--primary-glow); }
+.banner-warning { border-color: rgba(184, 111, 0, 0.30); background: rgba(184, 111, 0, 0.06); }
+.banner-danger  { border-color: rgba(180, 35, 24, 0.30);  background: rgba(180, 35, 24, 0.05); }
+.banner-success { border-color: rgba(26, 127, 79, 0.25); background: rgba(26, 127, 79, 0.05); }
+.banner-accent  { border-color: rgba(0, 56, 116, 0.25);  background: var(--primary-tint); }
 
 /* Score bar */
 .score-bar {
   width: 100%;
   height: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   border-radius: 3px;
   overflow: hidden;
 }
@@ -434,7 +459,7 @@ tbody tr:hover {
 
 /* ============================================================
    PRINT — usado pela página /relatorio (window.print()).
-   Adapta o tema dark para A4 com cores legíveis no papel.
+   Tema já é light, então o print só refina margens e esconde UI.
    ============================================================ */
 
 @media print {
@@ -468,7 +493,7 @@ tbody tr:hover {
     display: block !important;
   }
 
-  /* Cards / containers viram caixas com borda preta clara */
+  /* Cards / containers viram caixas com borda cinza claro */
   .print-card,
   [data-print-card] {
     background: #ffffff !important;
@@ -508,7 +533,7 @@ tbody tr:hover {
   }
   tr { page-break-inside: avoid; page-break-after: auto; }
 
-  a { color: #1d4ed8 !important; text-decoration: underline; }
+  a { color: #003874 !important; text-decoration: underline; }
 
   .print-disclaimer {
     border-top: 1px solid #d1d5db;

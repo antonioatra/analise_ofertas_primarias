@@ -15,13 +15,13 @@ export function DisclaimerFooter() {
       role="contentinfo"
       style={{
         borderTop: '1px solid var(--border)',
-        background: 'rgba(8, 14, 26, 0.65)',
+        background: 'var(--surface-2)',
         padding: '10px 24px',
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
         color: 'var(--text-muted)',
-        fontFamily: "'Inter', sans-serif",
+        fontFamily: 'var(--font-sans)',
         fontSize: '11px',
         lineHeight: 1.5,
       }}
@@ -36,15 +36,15 @@ export function DisclaimerFooter() {
         onClick={abrirDisclaimerModal}
         style={{
           background: 'transparent',
-          border: '1px solid var(--border)',
+          border: '1px solid var(--border-strong)',
           borderRadius: '6px',
           padding: '4px 10px',
           color: 'var(--text-secondary)',
-          fontFamily: "'Space Grotesk', sans-serif",
-          fontSize: '11px',
+          fontFamily: 'var(--font-mono)',
+          fontSize: '10.5px',
           fontWeight: 600,
           cursor: 'pointer',
-          letterSpacing: '0.03em',
+          letterSpacing: '0.08em',
         }}
       >
         Ver completo

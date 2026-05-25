@@ -32,7 +32,7 @@ export function SkeletonTabela({ linhas = 6, colunas = 6 }: { linhas?: number; c
               key={j}
               style={{
                 height: '14px',
-                background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.10) 50%, rgba(255,255,255,0.04) 100%)',
+                background: 'linear-gradient(90deg, #eef1f5 0%, #f6f8fb 50%, #eef1f5 100%)',
                 backgroundSize: '200% 100%',
                 borderRadius: '4px',
                 animation: 'skeleton-shimmer 1.4s linear infinite',
@@ -79,8 +79,8 @@ export function EmptyTabela({
             marginTop: '6px',
             padding: '8px 16px',
             background: 'transparent',
-            color: 'var(--primary-light)',
-            border: '1px solid var(--primary-light)',
+            color: 'var(--primary)',
+            border: '1px solid var(--primary)',
             borderRadius: '6px',
             fontSize: '13px',
             fontWeight: 600,

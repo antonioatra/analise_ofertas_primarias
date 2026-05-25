@@ -14,13 +14,13 @@ import type { ComparacaoScore, EmissaoFII, Oferta, OfertaRV } from '@/src/data/m
 type TipoCompare = 'rf' | 'rv' | 'fii_emissao';
 
 const COR = {
-  vencedor: 'rgba(78, 222, 163, 0.18)',
+  vencedor: 'var(--success-soft)',
   vencedorTxt: 'var(--success)',
-  perdedor: 'rgba(239, 68, 68, 0.10)',
+  perdedor: 'var(--danger-soft)',
   perdedorTxt: 'var(--danger)',
-  empate: 'rgba(245, 158, 11, 0.12)',
+  empate: 'var(--warning-soft)',
   empateTxt: 'var(--warning)',
-  na: 'rgba(255,255,255,0.04)',
+  na: 'var(--surface-3)',
   naTxt: 'var(--text-muted)',
 };
 
@@ -205,27 +205,27 @@ function ComparePageContent() {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
         <h1 className="flex items-center" style={{ margin: 0 }}>
-          <GitCompare style={{ marginRight: '12px', color: 'var(--primary-light)' }} />
+          <GitCompare style={{ marginRight: '12px', color: 'var(--primary)' }} />
           Comparador Head-to-Head
         </h1>
         {(() => {
           const badge =
             tipo === 'rv'
-              ? { label: 'RV — IPO/FOLLOW-ON', color: '#a78bfa', alpha: 'rgba(167, 139, 250,' }
+              ? { label: 'RV — IPO/FOLLOW-ON', color: '#5b34a8', alpha: 'rgba(91, 52, 168,' }
               : tipo === 'fii_emissao'
-                ? { label: 'FII — EMISSÃO PRIMÁRIA', color: '#fbbf77', alpha: 'rgba(251, 191, 119,' }
-                : { label: 'RF — OFERTAS PRIMÁRIAS', color: '#60a5fa', alpha: 'rgba(96, 165, 250,' };
+                ? { label: 'FII — EMISSÃO PRIMÁRIA', color: '#8a5a00', alpha: 'rgba(138, 90, 0,' }
+                : { label: 'RF — OFERTAS PRIMÁRIAS', color: '#003874', alpha: 'rgba(0, 56, 116,' };
           return (
             <span style={{
-              fontFamily: "'Space Grotesk'",
+              fontFamily: 'var(--font-mono)',
               fontSize: '11px',
               fontWeight: 700,
               letterSpacing: '0.08em',
               padding: '4px 10px',
               borderRadius: '6px',
-              background: `${badge.alpha} 0.15)`,
+              background: `${badge.alpha} 0.08)`,
               color: badge.color,
-              border: `1px solid ${badge.alpha} 0.35)`,
+              border: `1px solid ${badge.alpha} 0.22)`,
             }}>{badge.label}</span>
           );
         })()}
@@ -236,8 +236,8 @@ function ComparePageContent() {
 
       {comp.alerta_compatibilidade && (
         <div style={{
-          background: 'rgba(245, 158, 11, 0.08)',
-          border: '1px solid rgba(245, 158, 11, 0.3)',
+          background: 'var(--warning-soft)',
+          border: '1px solid rgba(184, 111, 0, 0.30)',
           borderLeft: '4px solid var(--warning)',
           borderRadius: '8px',
           padding: '12px 16px',
@@ -258,7 +258,7 @@ function ComparePageContent() {
         <OfertaCard label="A" card={a} score={comp.score_a} vence={aVence} />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}>
           {empate ? <Equal size={32} color="var(--warning)" /> : <Trophy size={32} color="var(--success)" />}
-          <div style={{ fontFamily: "'Space Grotesk'", fontSize: '13px', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
             margem<br />
             <span style={{ color: 'var(--text-primary)', fontSize: '18px' }}>
               {Math.abs(comp.score_a - comp.score_b).toFixed(1)} pts
@@ -268,18 +268,18 @@ function ComparePageContent() {
         <OfertaCard label="B" card={b} score={comp.score_b} vence={bVence} />
       </div>
 
-      {/* Síntese */}
+      {/* Síntese — editorial navy block, único momento invertido da página */}
       <div style={{
-        background: 'linear-gradient(to right, #102034, #1b2b3f)',
-        borderLeft: '4px solid var(--primary)',
-        borderRadius: '12px',
-        padding: '24px',
+        background: 'linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%)',
+        borderRadius: 'var(--radius-lg)',
+        padding: '28px',
         marginBottom: '32px',
+        boxShadow: '0 12px 32px -16px rgba(0, 43, 92, 0.45)',
       }}>
-        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--primary-light)', letterSpacing: '0.05em', marginBottom: '12px' }}>
-          🧠 SÍNTESE DA COMPARAÇÃO
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '10.5px', fontWeight: 600, color: 'rgba(255,255,255,0.7)', letterSpacing: '0.12em', marginBottom: '14px', textTransform: 'uppercase' }}>
+          Síntese da Comparação
         </div>
-        <p style={{ fontSize: '15px', lineHeight: 1.7, color: 'var(--text-primary)' }}>
+        <p style={{ fontFamily: 'var(--font-serif)', fontSize: '17px', lineHeight: 1.55, color: '#ffffff', letterSpacing: '-0.005em' }}>
           {comp.sintese}
         </p>
       </div>
@@ -324,8 +324,8 @@ function ComparePageContent() {
                         <span title="Valor neutro por falta de dado na janela viva (degradação consciente)" style={{
                           display: 'inline-flex', alignItems: 'center', gap: '4px',
                           fontSize: '10px', color: 'var(--warning)',
-                          background: 'rgba(245, 158, 11, 0.10)',
-                          border: '1px solid rgba(245, 158, 11, 0.30)',
+                          background: 'var(--warning-soft)',
+                          border: '1px solid rgba(184, 111, 0, 0.30)',
                           padding: '1px 6px', borderRadius: '4px', letterSpacing: '0.04em',
                         }}>
                           <ShieldAlert size={10} /> CURADO
@@ -338,7 +338,7 @@ function ComparePageContent() {
                   </td>
                   <td style={{
                     padding: '14px 16px',
-                    fontFamily: "'Space Grotesk'",
+                    fontFamily: 'var(--font-mono)',
                     fontSize: '14px',
                     color: crit.vencedor === 'A' ? 'var(--success)' : 'var(--text-primary)',
                     fontWeight: crit.vencedor === 'A' ? 600 : 400,
@@ -347,7 +347,7 @@ function ComparePageContent() {
                   </td>
                   <td style={{
                     padding: '14px 16px',
-                    fontFamily: "'Space Grotesk'",
+                    fontFamily: 'var(--font-mono)',
                     fontSize: '14px',
                     color: crit.vencedor === 'B' ? 'var(--success)' : 'var(--text-primary)',
                     fontWeight: crit.vencedor === 'B' ? 600 : 400,
@@ -362,12 +362,12 @@ function ComparePageContent() {
                       borderRadius: '9999px',
                       background: pill.bg,
                       color: pill.color,
-                      fontFamily: "'Space Grotesk'",
+                      fontFamily: 'var(--font-mono)',
                       fontSize: '13px',
                       fontWeight: 600,
                     }}>{pill.label}</span>
                   </td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: 'var(--text-muted)', fontFamily: "'Space Grotesk'", fontSize: '13px' }}>
+                  <td style={{ padding: '14px 16px', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
                     {(crit.peso * 100).toFixed(0)}%
                   </td>
                 </tr>
@@ -543,15 +543,16 @@ function EstruturaR160ComparadaFII({ a, b }: { a: EmissaoFII; b: EmissaoFII }) {
 function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: CardData; score: number; vence: boolean }) {
   return (
     <div style={{
-      background: vence ? 'linear-gradient(to bottom, rgba(78, 222, 163, 0.06), var(--surface))' : 'var(--surface)',
-      border: vence ? '1px solid rgba(78, 222, 163, 0.4)' : '1px solid var(--border)',
-      borderRadius: '12px',
+      background: vence ? 'linear-gradient(180deg, var(--success-soft) 0%, var(--surface) 70%)' : 'var(--surface)',
+      border: vence ? '1px solid rgba(26, 127, 79, 0.35)' : '1px solid var(--border)',
+      borderRadius: 'var(--radius-lg)',
       padding: '24px',
       position: 'relative',
+      boxShadow: vence ? '0 12px 28px -16px rgba(26, 127, 79, 0.25)' : 'var(--shadow-card)',
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
         <span style={{
-          fontFamily: "'Space Grotesk'",
+          fontFamily: 'var(--font-mono)',
           fontSize: '32px',
           fontWeight: 700,
           color: vence ? 'var(--success)' : 'var(--text-muted)',
@@ -576,7 +577,8 @@ function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: Car
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '4px',
             padding: '3px 8px', borderRadius: '9999px', marginBottom: '12px',
-            background: 'rgba(78, 222, 163, 0.10)', color: 'var(--success)',
+            background: 'var(--success-soft)', color: 'var(--success)',
+            border: '1px solid rgba(26, 127, 79, 0.20)',
             fontSize: '11px', fontWeight: 600, textDecoration: 'none',
             cursor: card.taxaProspecto.url ? 'pointer' : 'help',
           }}
@@ -589,7 +591,7 @@ function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: Car
         SCORE PONDERADO
       </div>
       <div style={{
-        fontFamily: "'Space Grotesk'",
+        fontFamily: 'var(--font-mono)',
         fontSize: '36px',
         fontWeight: 700,
         color: vence ? 'var(--success)' : 'var(--text-primary)',
@@ -597,7 +599,7 @@ function OfertaCard({ label, card, score, vence }: { label: 'A' | 'B'; card: Car
       }}>
         {score.toFixed(1)}<span style={{ fontSize: '18px', color: 'var(--text-muted)' }}>/100</span>
       </div>
-      <div style={{ marginTop: '12px', height: '6px', background: 'var(--background)', borderRadius: '3px', overflow: 'hidden' }}>
+      <div style={{ marginTop: '12px', height: '6px', background: 'var(--surface-3)', borderRadius: '3px', overflow: 'hidden' }}>
         <div style={{
           width: `${score}%`,
           height: '100%',
