@@ -79,8 +79,10 @@ backend/data/case.db-shm
 backend/data/pdfs/
 
 # Relatórios de runs do pipeline (D22f/D22h) — efêmeros, regeneráveis.
-_docs/d22f_cobertura_*.csv
-_docs/d22h_extracao_*.csv
+backend/data/cobertura/
+
+# Histórico de desenvolvimento — preservado localmente, fora do repositório.
+docs/archive/
 
 # Cache local do conector BrasilAPI/CNPJ (D22-polish.9) — regenerável.
 backend/data/cache/cnpj/

@@ -11,7 +11,7 @@ plano (≥ 15 ofertas com extração depois). Esta etapa só responde a
 Uso:
     python -m scripts.baixar_prospectos --top 30 --tipo rf
     python -m scripts.baixar_prospectos --top 20 --tipo fii
-    python -m scripts.baixar_prospectos --top 30 --tipo all --csv _docs/d22f_cobertura.csv
+    python -m scripts.baixar_prospectos --top 30 --tipo all --csv backend/data/cobertura/d22f.csv
 
 Rodar a partir da raiz do projeto.
 """
@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--csv",
         default=None,
-        help="Caminho do CSV de saída (default: _docs/d22f_cobertura_<tipo>_<timestamp>.csv).",
+        help="Caminho do CSV de saída (default: backend/data/cobertura/d22f_cobertura_<tipo>_<timestamp>.csv).",
     )
     parser.add_argument(
         "--skip-discovery",
@@ -233,7 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         csv_path = Path(args.csv)
     else:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        csv_path = ROOT / "_docs" / f"d22f_cobertura_{args.tipo}_{ts}.csv"
+        csv_path = ROOT / "backend" / "data" / "cobertura" / f"d22f_cobertura_{args.tipo}_{ts}.csv"
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Coletando top {args.top} ofertas ({args.tipo})...")
     ofertas = _coletar_ofertas(args.tipo, args.top)

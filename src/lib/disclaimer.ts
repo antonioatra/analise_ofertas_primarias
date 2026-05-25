@@ -1,5 +1,5 @@
 // Aceite do disclaimer regulatório (D17 — 17/05/2026).
-// Texto fonte: _docs/parecer_assessor_senior.md §2.3 (CVM Res. 19/20).
+// Texto baseado em CVM Resoluções 19 (consultoria) e 20 (análise de VM).
 // Persistência: cookie + localStorage. O cookie atende o requisito ("cookie
 // de aceite") e sobrevive a navegação entre subdomínios; o localStorage é
 // usado pelo render no client para evitar piscar o modal antes da hidratação.

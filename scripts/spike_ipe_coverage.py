@@ -1,6 +1,6 @@
 """D22a.1 — Spike: cobertura do IPE para documentos de oferta.
 
-Pergunta-gate do plano D22 (`_docs/extracao_prospecto_cvm.md` §3.2 / §8):
+Pergunta-gate histórica do plano D22 (resultado: 1% — pivot para scraping):
 
   "Quantas ofertas R160 em distribuição têm pelo menos 1 documento de oferta
    (Anúncio de Início / Prospecto Definitivo / ...) no IPE da CVM?"

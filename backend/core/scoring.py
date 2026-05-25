@@ -3,7 +3,7 @@
 Refactor de `comparator.py` com **payload auditável** e variantes novas
 para ofertas primárias RV (IPO/Follow-on) e Emissão FII.
 
-Decisões D12 (`_docs/manual_metricas_ofertas_primarias.md`):
+Decisões (ver `docs/SOLUCAO_TECNICA.md` §scoring):
 - Critérios v2 inteiramente derivados de distribuições observáveis;
   sem tabela curada.
 - Cada critério expõe `{valor, expressao, fonte_url, data_coleta,

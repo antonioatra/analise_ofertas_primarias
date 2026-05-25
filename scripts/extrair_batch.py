@@ -21,7 +21,7 @@ No fim escreve CSV de cobertura e imprime resumo:
 Uso:
     python -m scripts.extrair_batch --tipo rf --limite 50
     python -m scripts.extrair_batch --tipo fii --forcar
-    python -m scripts.extrair_batch --tipo all --csv _docs/d22h_extracao.csv
+    python -m scripts.extrair_batch --tipo all --csv backend/data/cobertura/d22h.csv
 
 Rodar a partir da raiz do projeto.
 """
@@ -60,12 +60,13 @@ from backend.data.models_db import ProspectoExtracao, ProspectoPDF  # noqa: E402
 from backend.ingestion.connectors.cvm import (  # noqa: E402
     fetch_emissoes_fii_cvm,
     fetch_ofertas_cvm,
+    fetch_ofertas_rv_cvm,
 )
 from backend.ml.extraction_client import DEFAULT_EXTRACTION_MODEL  # noqa: E402
 
 logger = logging.getLogger("extrair_batch")
 
-Tipo = Literal["rf", "fii", "all"]
+Tipo = Literal["rf", "fii", "rv", "all"]
 
 CSV_COLS = (
     "numero_requerimento",
@@ -86,10 +87,12 @@ CSV_COLS = (
 # Heurística de tipo a partir do `valor_mobiliario` da R160 (espelha
 # `_inferir_tipo` do `prospecto_pipeline.py`). Mantida local para evitar
 # import privado e para tornar o filtro `--tipo` consistente com o pipeline.
-def _tipo_pipeline(valor_mob: str | None) -> Literal["rf", "fii"]:
+def _tipo_pipeline(valor_mob: str | None) -> Literal["rf", "fii", "rv"]:
     vm = (valor_mob or "").upper()
     if "FII" in vm or "FUNDO" in vm:
         return "fii"
+    if "AÇ" in vm or "ACAO" in vm or "BDR" in vm or "UNIT" in vm:
+        return "rv"
     return "rf"
 
 
@@ -112,6 +115,27 @@ def _carregar_index_cvm() -> dict[str, OfertaCVM]:
             idx[o.numero_requerimento] = o
     except Exception as exc:  # noqa: BLE001
         logger.warning("fetch_emissoes_fii_cvm falhou (%s); índice FII parcial.", exc)
+    # 6.1 — também indexa ofertas RV (IPO/Follow-on/BDR). RV é universo
+    # pequeno, dezenas/ano — limit 200 é mais que suficiente.
+    try:
+        rv = fetch_ofertas_rv_cvm(apenas_em_distribuicao=False, limit=200)
+        for o_rv in rv:
+            # Reusa OfertaCVM stub mínimo (campos chave pra resolver no DB).
+            cnpj_norm = (o_rv.cnpj or "").replace(".", "").replace("/", "").replace("-", "")
+            num_req = o_rv.id.removeprefix("RV-CVM-")
+            idx[num_req] = OfertaCVM(
+                numero_requerimento=num_req,
+                valor_mobiliario=o_rv.tipo_valor_mobiliario or "Ações",
+                nome_emissor=o_rv.emissor,
+                cnpj_emissor=cnpj_norm or None,
+                nome_lider=o_rv.coordenador_lider,
+                tipo_oferta="PRIMARIA",
+                data_registro=o_rv.data_inicio,
+                data_encerramento=o_rv.data_fim,
+                status=o_rv.status,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("fetch_ofertas_rv_cvm falhou (%s); índice RV parcial.", exc)
     return idx
 
 
@@ -272,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Batch de extração estruturada de prospectos (D22h).",
     )
     parser.add_argument(
-        "--tipo", choices=("rf", "fii", "all"), default="all",
+        "--tipo", choices=("rf", "fii", "rv", "all"), default="all",
         help="Filtra por tipo de oferta (default: all).",
     )
     parser.add_argument(
@@ -289,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--csv", default=None,
-        help="CSV de saída (default: _docs/d22h_extracao_<timestamp>.csv).",
+        help="CSV de saída (default: backend/data/cobertura/d22h_extracao_<timestamp>.csv).",
     )
     parser.add_argument(
         "--throttle", type=float, default=3.0,
@@ -305,6 +329,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # Honora `--modelo` na chamada real ao LLM: `extraction_client._extraction_model()`
+    # lê `GROQ_EXTRACTION_MODEL`/`GEMINI_EXTRACTION_MODEL` do env ou cai no default.
+    # Sem isto, o param `modelo` só vai para idempotência/auditoria; o LLM continua
+    # chamando o default. Auto-detecta provider pelo prefixo do nome do modelo.
+    import os as _os
+    if args.modelo.startswith("gemini-"):
+        _os.environ["EXTRACTION_PROVIDER"] = "gemini"
+        _os.environ["GEMINI_EXTRACTION_MODEL"] = args.modelo
+    else:
+        _os.environ["EXTRACTION_PROVIDER"] = "groq"
+        _os.environ["GROQ_EXTRACTION_MODEL"] = args.modelo
+
     logging.basicConfig(
         level=args.log_level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -314,7 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         csv_path = Path(args.csv)
     else:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        csv_path = ROOT / "_docs" / f"d22h_extracao_{ts}.csv"
+        csv_path = ROOT / "backend" / "data" / "cobertura" / f"d22h_extracao_{ts}.csv"
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Carregando índice CVM (RF + FII)...")
     idx_cvm = _carregar_index_cvm()
