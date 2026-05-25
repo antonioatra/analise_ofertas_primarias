@@ -21,7 +21,11 @@ from backend.core import prospecto_pipeline as pipe
 from backend.core.models import OfertaCVM
 from backend.core.pdf_extractor import PaginaPDF
 from backend.core.prospecto_pipeline import processar_oferta
-from backend.core.prospecto_schemas import TermosEmissaoFII, TermosOfertaRF
+from backend.core.prospecto_schemas import (
+    TermosEmissaoFII,
+    TermosOfertaRF,
+    TermosOfertaRV,
+)
 from backend.data.database import Base
 from backend.data.models_db import ProspectoExtracao, ProspectoPDF
 from backend.data.repos import RepoProspectoPDF
@@ -366,3 +370,111 @@ def test_pipeline_infere_tipo_fii_por_valor_mobiliario(
     resumo = processar_oferta(cvm=cvm_fii, pdf=pdf_persistido, session=session)
     assert resumo.resultado == "OK"
     assert chamadas == ["fii"]
+
+
+# ============================================================
+# RV (6.1) — caminho feliz + inferência por valor_mobiliario
+# ============================================================
+
+@pytest.fixture
+def cvm_rv() -> OfertaCVM:
+    return OfertaCVM(
+        numero_requerimento="CVM/SRE/IPO/2026/050",
+        valor_mobiliario="Ações Ordinárias",
+        nome_emissor="NovaCo Tecnologia S.A.",
+        cnpj_emissor="22.222.222/0001-22",
+        tipo_oferta="PRIMARIA",
+        status="Em distribuição",
+        data_registro=date(2026, 5, 10),
+    )
+
+
+def _paginas_rv() -> list[PaginaPDF]:
+    return [
+        PaginaPDF(1, "capa do prospecto preliminar"),
+        PaginaPDF(
+            14,
+            "faixa indicativa de preço por ação entre R$ 18,00 e R$ 22,00. "
+            "lock-up de 180 dias. recursos serão destinados à expansão. "
+            "lote suplementar (greenshoe) de até 15% e lote adicional de até 20%.",
+        ),
+    ]
+
+
+def test_pipeline_rv_ok_grava_extracao_com_confidence_alta(
+    monkeypatch, session, cvm_rv, pdf_persistido
+):
+    _stub_extrair_texto(monkeypatch, _paginas_rv())
+
+    def fake_rv(texto: str) -> TermosOfertaRV:
+        return TermosOfertaRV(
+            preco_minimo=18.0,
+            preco_maximo=22.0,
+            lockup_meses=6,
+            qtd_acoes_existentes=850_000_000.0,
+            free_float_pos_pct=25.3,
+            lote_suplementar_pct=15.0,
+            lote_adicional_pct=20.0,
+            destinacao_recursos="80% expansão da rede, 20% redução de alavancagem.",
+            coordenador_lider="BTG Pactual",
+            pagina_dos_termos=14,
+            trecho_dos_termos="faixa indicativa de preço por ação entre R$ 18,00 e R$ 22,00",
+        )
+    monkeypatch.setattr(pipe, "extrair_termos_rv", fake_rv)
+
+    resumo = processar_oferta(cvm=cvm_rv, pdf=pdf_persistido, session=session)
+    assert resumo.resultado == "OK"
+    assert resumo.usavel
+    ext = resumo.extracao
+    assert ext is not None
+    assert ext.extraction_status == "OK"
+    assert ext.extraction_confidence == "alta"
+    assert ext.preco_minimo == 18.0
+    assert ext.preco_maximo == 22.0
+    assert ext.lockup_meses == 6
+    assert ext.free_float_pos_pct == 25.3
+    assert ext.lote_suplementar_pct == 15.0
+    assert ext.lote_adicional_pct == 20.0
+    assert "expansão" in ext.destinacao_recursos_pdf
+    assert ext.taxa_pagina == 14
+    assert "R$ 18,00" in ext.taxa_trecho
+
+
+def test_pipeline_infere_tipo_rv_por_valor_mobiliario(
+    monkeypatch, session, cvm_rv, pdf_persistido
+):
+    _stub_extrair_texto(monkeypatch, _paginas_rv())
+    chamadas: list[str] = []
+
+    def fake_rv(texto: str):
+        chamadas.append("rv")
+        return TermosOfertaRV(preco_minimo=10.0, preco_maximo=12.0)
+    monkeypatch.setattr(pipe, "extrair_termos_rv", fake_rv)
+    monkeypatch.setattr(
+        pipe, "extrair_termos_rf",
+        lambda texto: (_ for _ in ()).throw(AssertionError("não deveria chamar RF")),
+    )
+    monkeypatch.setattr(
+        pipe, "extrair_termos_fii",
+        lambda texto: (_ for _ in ()).throw(AssertionError("não deveria chamar FII")),
+    )
+
+    resumo = processar_oferta(cvm=cvm_rv, pdf=pdf_persistido, session=session)
+    assert resumo.resultado == "OK"
+    assert chamadas == ["rv"]
+
+
+def test_pipeline_rv_sem_termos_principais_descarta(
+    monkeypatch, session, cvm_rv, pdf_persistido
+):
+    _stub_extrair_texto(monkeypatch, _paginas_rv())
+    # Só coordenador — sem campo principal → 1 erro → DESCARTADA
+    monkeypatch.setattr(
+        pipe, "extrair_termos_rv",
+        lambda texto: TermosOfertaRV(coordenador_lider="BTG Pactual"),
+    )
+
+    resumo = processar_oferta(cvm=cvm_rv, pdf=pdf_persistido, session=session)
+    assert resumo.resultado == "DESCARTADA"
+    assert resumo.extracao is None
+    assert session.query(ProspectoExtracao).count() == 0

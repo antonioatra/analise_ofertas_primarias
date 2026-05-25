@@ -95,6 +95,51 @@ def test_seletor_fii_usa_termos_de_fii():
 
 
 # ============================================================
+# Seletor RV (6.1)
+# ============================================================
+
+PAGINAS_RV = [
+    PaginaPDF(1, "Capa do Prospecto Preliminar."),
+    PaginaPDF(
+        2,
+        "Faixa indicativa de preço por ação entre R$ 18,00 e R$ 22,00. "
+        "Procedimento de bookbuilding será conduzido pelo coordenador líder.",
+    ),
+    PaginaPDF(3, "Apresentação institucional sem termos relevantes."),
+    PaginaPDF(
+        4,
+        "Lock-up de 180 dias para acionistas controladores. "
+        "Diluição estimada de 12% sobre o capital social existente. "
+        "Free float pós-oferta de aproximadamente 25,3%.",
+    ),
+    PaginaPDF(
+        5,
+        "Lote suplementar (greenshoe) de até 15% e lote adicional (hot issue) "
+        "de até 20%. Os recursos serão destinados à expansão.",
+    ),
+    PaginaPDF(6, "Fatores de risco."),
+]
+
+
+def test_seletor_rv_usa_termos_de_rv():
+    selecionadas = selecionar_paginas_termos(PAGINAS_RV, tipo="rv", top=10)
+    numeros = [pg.numero for pg in selecionadas]
+    # Páginas 2, 4 e 5 têm múltiplos termos RV; 1, 3 e 6 não.
+    assert 2 in numeros
+    assert 4 in numeros
+    assert 5 in numeros
+    assert 1 not in numeros
+    assert 3 not in numeros
+    assert 6 not in numeros
+
+
+def test_seletor_rv_devolve_em_ordem_natural():
+    selecionadas = selecionar_paginas_termos(PAGINAS_RV, tipo="rv", top=10)
+    numeros = [pg.numero for pg in selecionadas]
+    assert numeros == sorted(numeros)
+
+
+# ============================================================
 # Serialização para o prompt
 # ============================================================
 

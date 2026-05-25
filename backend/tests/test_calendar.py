@@ -102,8 +102,8 @@ class TestIPCA:
         d1 = (date.today() + timedelta(days=3)).strftime("%d/%m/%Y")
         d2 = (date.today() + timedelta(days=20)).strftime("%d/%m/%Y")
         payload = [
-            {"titulo": "IPCA - março 2026", "data_divulgacao": f"{d1} 09:00"},
-            {"titulo": "IPCA-15 - abril 2026", "data_divulgacao": f"{d2} 09:00"},
+            {"titulo": "IPCA - março 2026", "data_divulgacao": f"{d1} 09:00", "produto_id": 9256},
+            {"titulo": "IPCA-15 - abril 2026", "data_divulgacao": f"{d2} 09:00", "produto_id": 9260},
         ]
         monkeypatch.setattr(cal, "_fetch_ipca_raw", lambda: payload)
 

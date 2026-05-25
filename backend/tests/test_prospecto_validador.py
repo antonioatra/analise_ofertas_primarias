@@ -150,3 +150,75 @@ def test_fii_custo_negativo_vira_aviso_nao_erro():
     assert r.n_erros == 0
     assert len(r.avisos) == 1
     assert r.decisao == "OK"
+
+
+# ============================================================
+# RV (6.1)
+# ============================================================
+
+from backend.core.prospecto_schemas import TermosOfertaRV  # noqa: E402
+
+
+def test_rv_extracao_perfeita_vira_alta():
+    t = TermosOfertaRV(
+        preco_minimo=18.0,
+        preco_maximo=22.0,
+        lockup_meses=6,
+        qtd_acoes_existentes=850_000_000.0,
+        free_float_pos_pct=25.3,
+        lote_suplementar_pct=15.0,
+        lote_adicional_pct=20.0,
+        destinacao_recursos="80% expansão da capacidade, 20% redução de alavancagem.",
+        pagina_dos_termos=14,
+        trecho_dos_termos="faixa indicativa de preço por ação entre R$ 18,00 e R$ 22,00",
+    )
+    r = validar(t, "rv")
+    assert r.erros == []
+    assert r.decisao == "OK"
+    assert r.confidence(tem_trecho=True) == "alta"
+
+
+def test_rv_sem_termos_principais_descarta():
+    # Só coordenador — nada que ajude o investidor → descartar.
+    t = TermosOfertaRV(coordenador_lider="BTG Pactual")
+    r = validar(t, "rv")
+    assert r.n_erros == 1
+    assert r.decisao == "DESCARTAR"
+
+
+def test_rv_preco_min_maior_que_max_eh_erro():
+    t = TermosOfertaRV(preco_minimo=25.0, preco_maximo=22.0)
+    r = validar(t, "rv")
+    assert any("preco_minimo" in e and "preco_maximo" in e for e in r.erros)
+
+
+def test_rv_lockup_absurdo_descarta():
+    t = TermosOfertaRV(preco_minimo=10.0, preco_maximo=12.0, lockup_meses=240)  # 20 anos
+    r = validar(t, "rv")
+    assert any("lockup_meses" in e for e in r.erros)
+
+
+def test_rv_lote_acima_de_50pct_eh_erro():
+    t = TermosOfertaRV(
+        preco_minimo=10.0, preco_maximo=12.0,
+        lote_suplementar_pct=80.0,
+    )
+    r = validar(t, "rv")
+    assert any("lote_suplementar_pct" in e for e in r.erros)
+
+
+def test_rv_free_float_acima_de_100_eh_erro():
+    t = TermosOfertaRV(
+        preco_minimo=10.0, preco_maximo=12.0,
+        free_float_pos_pct=150.0,
+    )
+    r = validar(t, "rv")
+    assert any("free_float_pos_pct" in e for e in r.erros)
+
+
+def test_rv_apenas_destinacao_passa():
+    # Só destinação dos recursos é suficiente — é o campo mais opinativo.
+    t = TermosOfertaRV(destinacao_recursos="Expansão da rede em 5 estados.")
+    r = validar(t, "rv")
+    assert r.erros == []
+    assert r.decisao == "OK"

@@ -88,14 +88,19 @@ def test_mapear_tipo_letras_financeiras():
     assert _mapear_tipo(_cvm(valor_mob="Letras Financeiras")) == "LF"
 
 
-def test_mapear_tipo_fidc_retorna_none():
-    """FIDC está fora do schema TipoOferta — descartado para v1."""
-    assert _mapear_tipo(_cvm(valor_mob="Cotas de FIDC")) is None
+def test_mapear_tipo_fidc():
+    """FIDC entrou no schema (expansão pós-D22h §6.2): ~390 ofertas em
+    distribuição passam a alimentar o Screener RF com taxa estimada
+    (CDI + 2.5pp) até o prospecto ser extraído via D22h."""
+    assert _mapear_tipo(_cvm(valor_mob="Cotas de FIDC")) == "FIDC"
+    assert _mapear_tipo(_cvm(valor_mob="Cotas de FIDCs")) == "FIDC"
 
 
-def test_mapear_tipo_notas_comerciais_retorna_none():
-    """Notas Comerciais fora do schema TipoOferta — descartado para v1."""
-    assert _mapear_tipo(_cvm(valor_mob="Notas Comerciais")) is None
+def test_mapear_tipo_notas_comerciais():
+    """NC entrou no schema (Lei 14.195/21) — instrumento curto-prazo
+    com spread tipico CDI + 3.5pp."""
+    assert _mapear_tipo(_cvm(valor_mob="Notas Comerciais")) == "NC"
+    assert _mapear_tipo(_cvm(valor_mob="Nota Comercial")) == "NC"
 
 
 # ============================================================
@@ -190,15 +195,32 @@ def test_mapear_oferta_estrutural_real_taxa_estimada(snap: MacroSnapshotBCB):
     # Heurística aplicada
     assert oferta.indexador == "IPCA+"
     assert oferta.taxa_estimada is True
-    # Prazo placeholder com label honesto
-    assert oferta.prazo_label == "n/d — ver prospecto"
+    # B7 — prazo_label coerente com prazo_meses (Deb. Incentivada=84m=7a).
+    assert oferta.prazo_label == "~7a (estimado)"
+    assert oferta.prazo_meses == 84
     # Janela vinda das datas reais da CVM
     assert oferta.janela_inicio == date(2026, 5, 10)
     assert oferta.janela_fim == date(2026, 5, 25)
 
 
-def test_mapear_descarta_fidc(snap: MacroSnapshotBCB):
-    assert mapear(_cvm(valor_mob="Cotas de FIDC"), snap, hoje=date(2026, 5, 18)) is None
+def test_mapear_fidc_gera_oferta(snap: MacroSnapshotBCB):
+    """FIDC agora vira Oferta no schema RF: indexador CDI default, prazo
+    mediano 60m, taxa estimada (sobrescrita pelo prospecto via D22h)."""
+    o = mapear(_cvm(valor_mob="Cotas de FIDC"), snap, hoje=date(2026, 5, 18))
+    assert o is not None
+    assert o.tipo == "FIDC"
+    assert o.indexador == "CDI"
+    assert o.prazo_meses == 60
+    assert o.taxa_estimada is True  # vira False quando D22h extrai
+
+
+def test_mapear_notas_comerciais_gera_oferta(snap: MacroSnapshotBCB):
+    """NC agora vira Oferta no schema RF: prazo curto (24m mediano)."""
+    o = mapear(_cvm(valor_mob="Notas Comerciais"), snap, hoje=date(2026, 5, 18))
+    assert o is not None
+    assert o.tipo == "NC"
+    assert o.indexador == "CDI"
+    assert o.prazo_meses == 24
 
 
 def test_mapear_indexador_padrao_por_tipo(snap: MacroSnapshotBCB):
@@ -245,17 +267,21 @@ def test_mapear_corrige_janela_invertida(snap: MacroSnapshotBCB):
 # ============================================================
 
 
-def test_mapear_lote_descarta_tipos_fora_do_schema(snap: MacroSnapshotBCB):
+def test_mapear_lote_inclui_todos_os_tipos_do_schema(snap: MacroSnapshotBCB):
+    """Pós-expansão D22h §6.2: FIDC e NC entram no schema. Lote integral
+    sai do mapeador (escopo `MAPA_VALOR_MOBILIARIO`). Tipos legitimamente
+    fora do schema (e.g. "BDR", "Ações", "Cotas de FII") continuam None."""
     lote = [
         _cvm(numero="1", valor_mob="Debêntures"),
         _cvm(numero="2", valor_mob="CRI"),
-        _cvm(numero="3", valor_mob="Cotas de FIDC"),       # descartado
-        _cvm(numero="4", valor_mob="Notas Comerciais"),    # descartado
+        _cvm(numero="3", valor_mob="Cotas de FIDC"),
+        _cvm(numero="4", valor_mob="Notas Comerciais"),
         _cvm(numero="5", valor_mob="CRA"),
+        _cvm(numero="6", valor_mob="BDR"),                 # ainda descartado
     ]
     out = mapear_lote(lote, snap, hoje=date(2026, 5, 18))
-    assert len(out) == 3
-    assert {o.tipo for o in out} == {"Debênture", "CRI", "CRA"}
+    assert len(out) == 5
+    assert {o.tipo for o in out} == {"Debênture", "CRI", "FIDC", "NC", "CRA"}
 
 
 def test_mapear_lote_preserva_ordem(snap: MacroSnapshotBCB):
