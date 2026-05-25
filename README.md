@@ -52,13 +52,21 @@ cd case
 npm run setup    # cria venv, instala Python + Node deps, copia .env templates
 ```
 
-Edite `backend/.env`:
+Edite `backend/.env` (template completo em `backend/.env.example`):
 
 ```bash
-GROQ_API_KEY=gsk_...                  # obter em https://console.groq.com/keys
-GROQ_MODEL=llama-3.1-8b-instant       # síntese (rápido)
-GROQ_TOOL_MODEL=meta-llama/llama-4-scout-17b-16e-instruct  # tool calling
-DEMO_MODE=0                           # 1 para habilitar fallback de mock opt-in
+GROQ_API_KEY=gsk_...                                       # obter em https://console.groq.com/keys
+GROQ_MODEL=llama-3.1-8b-instant                            # síntese (rápido)
+GROQ_TOOL_MODEL=meta-llama/llama-4-scout-17b-16e-instruct  # tool calling do agente
+GROQ_EXTRACTION_MODEL=llama-3.3-70b-versatile              # extração de prospecto (opcional)
+BRAPI_TOKEN=                                               # opcional, sobe limite BRAPI (cotações)
+DEMO_MODE=0                                                # 1 habilita fallback de mock opt-in
+```
+
+E `.env.local` (frontend):
+
+```bash
+NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
 Suba o ambiente:

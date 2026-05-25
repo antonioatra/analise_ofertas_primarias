@@ -9,8 +9,7 @@ generoso, OpenAI-compatible). Configuração via:
 
 - `GROQ_API_KEY` (obrigatório): pegue em https://console.groq.com/keys
 - `GROQ_MODEL` (default `llama-3.1-8b-instant`): para síntese textual.
-  Outras opções: `llama-3.3-70b-versatile` (mais qualidade, mais lento),
-  `mixtral-8x7b-32768` (mixture-of-experts).
+  Outra opção: `llama-3.3-70b-versatile` (mais qualidade, mais lento).
 
 ## Política de erro
 
