@@ -52,6 +52,13 @@ logger = logging.getLogger(__name__)
 # (latência ~150ms, free tier muito generoso). Para qualidade superior em síntese
 # longa, troque GROQ_MODEL=llama-3.3-70b-versatile.
 DEFAULT_MODEL = "llama-3.1-8b-instant"
+# Llama 3.x (8B e 70B) na Groq tem instabilidade conhecida em tool calling: às
+# vezes emite o tool call em formato XML caseiro (`<function=...>{"arg":"30"}`)
+# em vez do canal `tool_calls` nativo, e o Groq rejeita com 400
+# `tool_use_failed` (ou aceita mas com tipos como string em vez de int).
+# Llama 4 Scout (jan/2025) é focado em agentic e respeita o canal nativo.
+# Sobrescrevível via env `GROQ_TOOL_MODEL`.
+DEFAULT_TOOL_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 DEFAULT_TIMEOUT_S = 15.0
 
 
@@ -106,6 +113,27 @@ def _model() -> str:
 def reset_cache() -> None:
     """Limpa o singleton — usado em testes que monkeypatch env vars."""
     _get_client.cache_clear()
+
+
+def get_client_and_model(*, tool_calling: bool = False) -> tuple[Any, str]:
+    """Expõe client Groq + nome do modelo pra callers que precisam de
+    features além do `generate()` — em particular tool calling, que
+    requer passar `tools=[...]` no `chat.completions.create`.
+
+    Args:
+        tool_calling: se True, usa `GROQ_TOOL_MODEL`
+            (default `llama-3.3-70b-versatile`) — modelo certificado da
+            Groq pra function calling, evita `tool_use_failed` do 8B.
+            Se False, usa `GROQ_MODEL` (default 8B, rápido pra síntese).
+
+    Levanta `LLMUnavailable` se chave/SDK indisponíveis (mesma política
+    do `generate`). Usado pelo agente LLM-driven em `agents/graph.py`.
+    """
+    if tool_calling:
+        model = os.getenv("GROQ_TOOL_MODEL", DEFAULT_TOOL_MODEL)
+    else:
+        model = _model()
+    return _get_client(), model
 
 
 # ============================================================

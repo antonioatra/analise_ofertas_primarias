@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage
 
-Intent = Literal["screener", "macro", "compare", "general"]
+Intent = Literal["screener", "macro", "compare", "rv", "general"]
 
 
 class AgentState(TypedDict, total=False):

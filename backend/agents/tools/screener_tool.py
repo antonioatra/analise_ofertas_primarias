@@ -1,6 +1,9 @@
-"""screener_tool — LangChain @tool que busca ofertas filtradas do mock.
+"""screener_tool — LangChain @tool de lookup em ofertas primárias RF.
 
-Em v1, vai trocar a fonte mock por DuckDB/Postgres real. Interface mantém-se.
+Fonte: CVM Resolução 160 ao vivo via `_ofertas_cvm` (mesmo caminho do
+endpoint `/api/v1/market/screener` — cache 24h, enriquecimento CNAE,
+extrações de prospecto do D22h). Política sem-mock-silencioso: se a CVM
+ou o BCB caírem, devolve mensagem clara em vez de cair pra fixture.
 """
 from __future__ import annotations
 
@@ -8,8 +11,18 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from backend.core.mock_data import gerar_ofertas_mercado
 from backend.core.models import Oferta
+
+
+def _ofertas_rf_live() -> list[Oferta]:
+    """Lazy import do helper do `api.main` pra reusar cache + enriquecimentos.
+
+    Mesmo conteúdo do `/api/v1/market/screener`: CVM R160 → mapper com
+    snapshot macro real → setor via CNAE → taxa real do prospecto quando
+    disponível. Lazy pra evitar ciclo de import com a API.
+    """
+    from backend.api.main import _ofertas_cvm
+    return _ofertas_cvm()
 
 
 def _formatar_oferta(o: Oferta) -> str:
@@ -70,7 +83,15 @@ def screener_tool(
         para o caminho heurístico (estimativa por tipo + curva DI). Use esse
         sinal ao recomendar — taxa estimada é indicativa, não acionável.
     """
-    ofertas = gerar_ofertas_mercado(seed=42)
+    try:
+        ofertas = _ofertas_rf_live()
+    except Exception as exc:  # noqa: BLE001
+        return f"Não consegui consultar a CVM RF agora ({exc})."
+    if not ofertas:
+        return (
+            "CVM Resolução 160 (RF) ou BCB SGS indisponíveis no momento. "
+            "Tente novamente em alguns minutos."
+        )
 
     if tipo:
         ofertas = [o for o in ofertas if o.tipo.lower() == tipo.lower()]

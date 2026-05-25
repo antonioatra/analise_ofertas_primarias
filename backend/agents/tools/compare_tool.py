@@ -1,14 +1,15 @@
-"""compare_tool — LangChain @tool que compara duas ofertas head-to-head.
+"""compare_tool — LangChain @tool que compara duas ofertas RF head-to-head.
 
-Diferencial 7. Em v1, troca a fonte mock por DuckDB/Postgres real;
-interface mantém-se.
+Diferencial 7. Fonte: CVM Resolução 160 ao vivo via `_ofertas_cvm` +
+`MacroSnapshotBCB` real (CDI ≈ SELIC e IPCA 12m do BCB SGS). Política
+sem-mock-silencioso: se a CVM ou o BCB caírem, devolve mensagem clara
+em vez de cair pra fixture.
 """
 from __future__ import annotations
 
 from langchain_core.tools import tool
 
 from backend.core.comparator import comparar_ofertas
-from backend.core.mock_data import gerar_cenario_macro, gerar_ofertas_mercado
 
 
 def _formatar_comparacao(c) -> str:
@@ -48,20 +49,38 @@ def compare_tool(id_a: str, id_b: str) -> str:
         prêmio primário↔secundário, urgência, score, ticket, incentivo fiscal),
         score ponderado, vencedor geral e recomendações por perfil.
     """
-    ofertas = {o.id: o for o in gerar_ofertas_mercado(seed=42)}
+    # Lazy import pra evitar ciclo com a API.
+    from backend.api.main import _ofertas_cvm
+    from backend.ingestion.macro.bcb import fetch_macro_snapshot
 
+    try:
+        ofertas_list = _ofertas_cvm()
+    except Exception as exc:  # noqa: BLE001
+        return f"Não consegui consultar a CVM RF agora ({exc})."
+    if not ofertas_list:
+        return (
+            "CVM Resolução 160 (RF) ou BCB SGS indisponíveis no momento. "
+            "Tente novamente em alguns minutos."
+        )
+
+    ofertas = {o.id: o for o in ofertas_list}
     if id_a not in ofertas:
-        return f"Oferta A não encontrada: {id_a}"
+        return f"Oferta A não encontrada na CVM R160 ao vivo: {id_a}"
     if id_b not in ofertas:
-        return f"Oferta B não encontrada: {id_b}"
+        return f"Oferta B não encontrada na CVM R160 ao vivo: {id_b}"
     if id_a == id_b:
         return "IDs A e B são iguais — comparação não faz sentido."
 
-    cenario = gerar_cenario_macro()
+    snap = fetch_macro_snapshot()
+    if snap is None:
+        return (
+            "BCB SGS indisponível — não consegui CDI/IPCA reais pra normalizar "
+            "as taxas. Tente novamente em alguns minutos."
+        )
     resultado = comparar_ofertas(
         ofertas[id_a],
         ofertas[id_b],
-        cdi_anual=cenario.termometro.selic_atual * 0.998,
-        ipca_anual=cenario.termometro.ipca_12m,
+        cdi_anual=snap.cdi_anualizado,
+        ipca_anual=snap.ipca_12m,
     )
     return _formatar_comparacao(resultado)
