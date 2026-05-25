@@ -1,4 +1,4 @@
-"""FastAPI — Agente de Ofertas Primárias (BTG Pactual case).
+"""FastAPI — Agente de Ofertas Primárias.
 
 Endpoints REST + SSE consumidos pelo frontend Next.js.
 v0: serve do mock_data; conectores reais entram em v1.
@@ -90,7 +90,7 @@ from backend.ingestion.news.collector import fetch_noticias, fontes_disponiveis
 
 app = FastAPI(
     title="Agente de Ofertas Primárias — API",
-    description="Backend do case BTG Pactual: análise e contextualização de ofertas primárias.",
+    description="Backend de análise e contextualização de ofertas primárias do mercado brasileiro.",
     version="0.1.0",
 )
 
@@ -519,8 +519,8 @@ class XAIResponse(BaseModel):
     posicionamento_curva: PosicionamentoCurva | None = None
 
 
-PROMPT_SINTESE_RAIOX = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
-oferta primária de renda fixa para um relatório de raio-X.
+PROMPT_SINTESE_RAIOX = """Você é um analista do mercado de capitais brasileiro descrevendo a \
+oportunidade de uma oferta primária de renda fixa para um relatório de raio-X.
 
 Escreva 2-3 frases em português brasileiro, técnico mas acessível, sobre por que esta \
 oferta merece atenção. Use APENAS os dados abaixo. Não invente números.
@@ -955,7 +955,7 @@ def get_tesouro(apenas_em_oferta: bool = Query(default=True)):
 
 
 # ============================================================
-# Renda Variável (TAPI: "renda fixa e renda variável")
+# Renda Variável (escopo: "renda fixa e renda variável")
 # ============================================================
 
 class OfertasRVResponse(BaseModel):
@@ -1317,8 +1317,8 @@ def get_oferta_rv(oferta_id: str, request: Request):
     return _achar_oferta_rv(oferta_id, demo=is_demo_mode(request))
 
 
-PROMPT_SINTESE_RAIOX_RV = """Você é um analista do BTG Pactual descrevendo a oportunidade de uma \
-oferta primária de renda variável para um relatório de raio-X.
+PROMPT_SINTESE_RAIOX_RV = """Você é um analista do mercado de capitais brasileiro descrevendo a \
+oportunidade de uma oferta primária de renda variável para um relatório de raio-X.
 
 Escreva 2-3 frases em português brasileiro, técnico mas acessível, sobre por que esta \
 oferta merece atenção. Use APENAS os dados abaixo. Não invente números.
@@ -1541,7 +1541,7 @@ def get_compare(
 
 
 # ============================================================
-# Relatório Analítico (TAPI: "relatórios analíticos com suporte
+# Relatório Analítico (entrega "relatórios analíticos com suporte
 # quantitativo e interpretativo") — consumido pela página /relatorio
 # ============================================================
 

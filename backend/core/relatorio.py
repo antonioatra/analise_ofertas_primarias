@@ -1,6 +1,6 @@
 """Geração de relatório analítico consolidado.
 
-Cobre o entregável do TAPI: "relatórios analíticos com suporte quantitativo
+Cobre o entregável de "relatórios analíticos com suporte quantitativo
 e interpretativo". 5 blocos: panorama macro, top ofertas (RF + RV),
 anomalias, contexto de notícias, síntese LLM.
 
@@ -34,12 +34,12 @@ from .opportunity import detectar_oportunidades
 logger = logging.getLogger(__name__)
 
 DISCLAIMER = (
-    "Material de caráter exclusivamente informativo, elaborado para fins ilustrativos "
-    "no contexto do case BTG Pactual (TAPI 2026). Não constitui recomendação de "
-    "investimento, análise de valor mobiliário (CVM Resolução 20) ou consultoria "
-    "(CVM Resolução 19). Investimentos em ofertas primárias envolvem riscos de "
-    "crédito, liquidez e prazo. Consulte sempre o prospecto da oferta e seu assessor "
-    "de investimentos antes de decidir."
+    "Material de caráter exclusivamente informativo, elaborado para fins "
+    "ilustrativos. Não constitui recomendação de investimento, análise de "
+    "valor mobiliário (CVM Resolução 20) ou consultoria (CVM Resolução 19). "
+    "Investimentos em ofertas primárias envolvem riscos de crédito, liquidez e "
+    "prazo. Consulte sempre o prospecto da oferta e seu assessor de "
+    "investimentos antes de decidir."
 )
 
 
@@ -92,7 +92,7 @@ def _fontes_padrao() -> list[FonteUtilizada]:
 
 # Único prompt para evitar 2 cold-calls no Ollama: pede resumo TL;DR + síntese
 # longa separados por marcadores, parseados depois.
-PROMPT_SINTESE = """Você é um analista do BTG Pactual produzindo dois blocos de texto \
+PROMPT_SINTESE = """Você é um analista do mercado de capitais brasileiro produzindo dois blocos de texto \
 para um relatório analítico de ofertas primárias (renda fixa + renda variável).
 
 Escreva em português brasileiro, técnico mas acessível. Use os dados abaixo como fonte \

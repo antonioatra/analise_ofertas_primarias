@@ -1,7 +1,7 @@
 # Solução Técnica — Agente Inteligente de Ofertas Primárias
 
-> **Parceiro:** Banco BTG Pactual · **Especificação:** [`TAPI - BTG.pdf`](./TAPI%20-%20BTG.pdf)
 > **Autor:** [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/)
+> **Última atualização:** 25/05/2026
 
 Documento técnico consolidado da solução — escopo, arquitetura, fontes, modelagem, decisões, agente, e limitações declaradas.
 
@@ -28,7 +28,7 @@ Documento técnico consolidado da solução — escopo, arquitetura, fontes, mod
 
 ## 1. Recorte do produto
 
-Foco estrito em **ofertas primárias**, como pede o TAPI:
+Foco estrito em **ofertas primárias** do mercado de capitais brasileiro:
 
 | Linha | Cobertura | Fonte regulatória |
 |---|---|---|
@@ -38,7 +38,7 @@ Foco estrito em **ofertas primárias**, como pede o TAPI:
 
 **Fora do escopo:** mercado secundário amplo (entra só como benchmark — Ibov no termômetro, cotação de empresa em follow-on, prêmio primário↔secundário). Sem execução de ordens, bookbuilding proprietário ou integração com terminais Bloomberg/Refinitiv.
 
-Por quê esse recorte: o TAPI cobre o ciclo de **decisão de assessor sobre oferta em distribuição** — não análise de carteira em mercado secundário.
+Por quê esse recorte: o produto cobre o ciclo de **decisão sobre oferta em distribuição** — não análise de carteira em mercado secundário.
 
 ---
 
@@ -83,7 +83,8 @@ Por quê esse recorte: o TAPI cobre o ciclo de **decisão de assessor sobre ofer
 | Backend | **Python 3.11+**, **FastAPI**, Pydantic v2 |
 | Agente | **LangChain 1.x** (tools/messages) + **LangGraph 1.x** + **Groq tool calling** nativo |
 | LLM (síntese) | `llama-3.1-8b-instant` (Groq LPU ~150ms) |
-| LLM (tool calling + extração) | `meta-llama/llama-4-scout-17b-16e-instruct` + `llama-3.3-70b-versatile` |
+| LLM (tool calling) | `meta-llama/llama-4-scout-17b-16e-instruct` |
+| LLM (extração estruturada) | `llama-3.3-70b-versatile` |
 | Macro | BCB SGS, BCB Olinda, IBGE v3, BCB COPOM |
 | Ofertas | CVM R160 (open data) + Informe Mensal Estruturado FII |
 | Notícias | CVM IPE prioritário + RSS (Brazil Journal, InfoMoney, G1) |
@@ -92,7 +93,7 @@ Por quê esse recorte: o TAPI cobre o ciclo de **decisão de assessor sobre ofer
 
 ### Justificativas arquiteturais
 
-- **Next.js + FastAPI em vez de Streamlit** (sugerido pelo TAPI): flexibilidade analítica, melhor UX interativa, separação clara front/back testável. Streamlit travava o Raio-X com cold-start do componente.
+- **Next.js + FastAPI em vez de Streamlit**: flexibilidade analítica, melhor UX interativa, separação clara front/back testável. Streamlit travava o Raio-X com cold-start do componente.
 - **Groq hospedado em vez de Ollama local**: cold-start de 20-30s do qwen2.5-coder:7b travava o `/xai`. Groq tem free tier sem cartão e LPU ~150ms.
 - **LangGraph em vez de AgentExecutor clássico**: agente como máquina de estados explícita; padrão atual da LangChain desde 2024.
 
@@ -114,7 +115,7 @@ Por quê esse recorte: o TAPI cobre o ciclo de **decisão de assessor sobre ofer
 |--------|---------|--------------------|
 | 1. Scoring estrutural | `core/scoring.py` | "quão sólida e comparável é a oferta?" |
 | 2. Detecção de anomalias | `core/anomaly.py` | "esta oferta foge do esperado dadas as features observáveis?" |
-| 3. Composição de oportunidade | `core/opportunity.py` | "isto vale atenção do assessor?" |
+| 3. Composição de oportunidade | `core/opportunity.py` | "isto vale atenção?" |
 | 4. Contextualização IA | `ml/xai_explainer.py` | "por quê?" |
 
 A camada 4 (XAI) decompõe a taxa de forma aditiva:
@@ -134,14 +135,14 @@ A CVM R160 publica **estrutura** da oferta (emissor, tipo, datas, volume, coorde
 ```
 Discovery       Download        Extração        Validação        Wire
 ───────────  ─────────────  ────────────────  ──────────────  ─────────────
-SRE REST API  Streaming +    PyMuPDF +         Gate §4.4:      cvm_to_oferta
-fetcher       sha256 dedup   pdfplumber +      ranges,         consome via
-3 vias        global + tmp   seletor páginas   mutex spread/   repo_ext;
-resilientes   atômico        regex             %CDI            taxa real
-                             ↓                 ↓               propaga até
-                             Groq 70B +        OK / DESCARTADA Screener/Raio-X
-                             instructor +      / QUARENTENA    com selo
-                             JSON mode         / FALHA         "✔ prospecto"
+SRE REST API  Streaming +    PyMuPDF +         Gate de ranges  cvm_to_oferta
+fetcher       sha256 dedup   pdfplumber +      + mutex spread/ consome via
+3 vias        global + tmp   seletor páginas   %CDI            repo_ext;
+resilientes   atômico        regex             ↓               taxa real
+                             ↓                 OK / DESCARTADA propaga até
+                             Groq 70B +        / QUARENTENA    Screener/Raio-X
+                             instructor +      / FALHA         com selo
+                             JSON mode                         "✔ prospecto"
                              Pydantic
                              TermosOfertaRF
                              TermosEmissaoFII
@@ -151,15 +152,15 @@ resilientes   atômico        regex             %CDI            taxa real
 
 **CLI**: `scripts/baixar_prospectos.py` e `scripts/extrair_batch.py`. Outputs CSV vão para `backend/data/cobertura/` (gitignored — efêmeros, regeneráveis).
 
-**Cobertura**: ofertas RF com prospecto extraído mostram selo verde `✔ prospecto · pg N` com hover do trecho citado + link público pro PDF. Ausência do selo = caminho heurístico D19 (taxa estimada por tipo + curva DI), com ⓘ amarelo.
+**Cobertura**: ofertas RF com prospecto extraído mostram selo verde `✔ prospecto · pg N` com hover do trecho citado + link público pro PDF. Ausência do selo = caminho heurístico (taxa estimada por tipo + curva DI), com ⓘ amarelo.
 
 ---
 
 ## 7. Agente conversacional (LLM-driven)
 
-### Refatoração 25/05/2026
+### Arquitetura ReAct
 
-Substituiu o router por keyword + nós específicos por um **loop ReAct LLM-driven**: o LLM Groq olha a pergunta + a lista de tools disponíveis e ele mesmo decide se responde direto (perguntas conceituais) ou chama uma/várias tools (perguntas que exigem dado externo).
+Loop **ReAct LLM-driven** via Groq tool calling: o LLM olha a pergunta + a lista de tools disponíveis e ele mesmo decide se responde direto (perguntas conceituais) ou chama uma/várias tools (perguntas que exigem dado externo).
 
 ```
 User → LLM decide (com lista de tools no contexto)
@@ -168,6 +169,8 @@ User → LLM decide (com lista de tools no contexto)
         ↑                  ↓
         └── loop ReAct ────┘
 ```
+
+Por que ReAct e não router por keyword: o router antigo forçava cada pergunta em buckets fixos (compare/rv/screener/macro/general). Qualquer pergunta fora caía em "general". Composições do tipo "qual debênture incentivada está atraente considerando o próximo COPOM?" só pegavam uma tool e ignoravam as outras.
 
 ### 4 tools registradas
 
@@ -180,7 +183,7 @@ User → LLM decide (com lista de tools no contexto)
 
 ### Robustez
 
-Llama na Groq às vezes emite tool calls em formato XML caseiro (`<function=NOME>{...}</function>`) ou JSON em prosa em vez do canal `tool_calls` nativo. O loop captura `BadRequestError` com `tool_use_failed`, parseia o `failed_generation` em dois formatos e executa a tool manualmente. Coerção de tipos (str → int/bool) é aplicada antes do invoke para corrigir o "30" → 30 que o Llama às vezes emite.
+Llama na Groq às vezes emite tool calls em formato XML caseiro (`<function=NOME>{...}</function>`) ou JSON em prosa em vez do canal `tool_calls` nativo. O loop captura `BadRequestError` com `tool_use_failed`, parseia o `failed_generation` em ambos os formatos e executa a tool manualmente. Coerção de tipos (str → int/bool) é aplicada antes do invoke para corrigir o `"30"` → `30` que o Llama às vezes emite.
 
 ### Por que dois modelos
 
@@ -325,7 +328,7 @@ Mostra: URL da fonte primária, data de coleta, amostra, confiança. Catálogo c
 | Ausência de dados institucionais privados | Sem Bloomberg, Refinitiv, B3 full |
 | `anomaly.py` usa regras estatísticas + thresholds, não ML supervisionado | Amostra brasileira (IPO N<20/ano) inviabiliza ML; declarado |
 | Cotação FII no paywall BRAPI desde ~22/05/2026 | UI trata `cotacao_atual: null` como opcional; VP da cota vem do Informe Mensal CVM |
-| R160 não publica taxa/indexador/prazo de RF | Pipeline de prospecto extrai os termos; ausente → caminho heurístico D19 com selo `taxa_estimada` |
+| R160 não publica taxa/indexador/prazo de RF | Pipeline de prospecto extrai os termos; ausente → caminho heurístico com selo `taxa_estimada` |
 | Taxa adm de FII via proxy (`Taxa_Adm_Pagar/PL × 12`) | Calibrada empiricamente (p50=0,60% bate com mercado); banner explicativo na UI |
 | Colinearidade entre critérios (tamanho ↔ score coordenador) | Sem PCA na v0; declarado, plano v1 com N≥50 |
 | Amostra pequena em métricas RV | Cada métrica derivada expõe `amostra` e `confianca`; anomalias em `confianca: baixa` marcadas "indicativa, não acionável" |
@@ -337,8 +340,8 @@ Mostra: URL da fonte primária, data de coleta, amostra, confiança. Catálogo c
 ```
 case/
 ├── README.md                          # Introdução + autoria + setup
+├── APRESENTACAO.md                    # Apresentação do projeto
 ├── docs/
-│   ├── TAPI - BTG.pdf                 # Especificação oficial do parceiro
 │   ├── SOLUCAO_TECNICA.md             # Este documento
 │   └── ROADMAP.md                     # Passos futuros (pós-entrega)
 │
@@ -374,4 +377,4 @@ case/
 
 ---
 
-**Última atualização:** 25/05/2026 · **Autor:** [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/)
+**Autor:** [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/)

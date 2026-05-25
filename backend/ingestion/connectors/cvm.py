@@ -55,7 +55,7 @@ ESCOPO_VALOR_MOBILIARIO_FII = {
     "Cotas de FIAGRO - FII",
 }
 
-# Valores mobiliários de Renda Variável (TAPI: "renda fixa e renda variável")
+# Valores mobiliários de Renda Variável (escopo: "renda fixa e renda variável")
 ESCOPO_VALOR_MOBILIARIO_RV = {
     "Ações",
     "Ações Ordinárias",

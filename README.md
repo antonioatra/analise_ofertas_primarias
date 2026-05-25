@@ -1,9 +1,8 @@
 # Agente Inteligente de Análise e Contextualização de Ofertas Primárias
 
-> Caso de estudo desenvolvido para o **Banco BTG Pactual** por [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/).
-> **Especificação oficial:** [`docs/TAPI - BTG.pdf`](docs/TAPI%20-%20BTG.pdf)
+> Solução analítica para o mercado de capitais brasileiro · [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/)
 
-Sistema multi-camada que coleta, normaliza e contextualiza **ofertas primárias** — renda fixa privada (Debêntures, CRI, CRA, FIDC, NC, LF), renda variável (IPO, Follow-on, Re-IPO, BDR) e emissões primárias de FII — combinando fontes oficiais ao vivo (CVM, BCB, IBGE, ANBIMA), pipeline próprio de extração de prospecto via LLM, e um agente conversacional que responde perguntas do assessor citando fonte, data e link.
+Sistema multi-camada que coleta, normaliza e contextualiza **ofertas primárias** — renda fixa privada (Debêntures, CRI, CRA, FIDC, NC, LF), renda variável (IPO, Follow-on, Re-IPO, BDR) e emissões primárias de FII — combinando fontes oficiais ao vivo (CVM, BCB, IBGE, ANBIMA), pipeline próprio de extração de prospecto via LLM, e um agente conversacional que responde perguntas em linguagem natural citando fonte, data e link.
 
 ---
 
@@ -58,7 +57,7 @@ Edite `backend/.env`:
 ```bash
 GROQ_API_KEY=gsk_...                  # obter em https://console.groq.com/keys
 GROQ_MODEL=llama-3.1-8b-instant       # síntese (rápido)
-GROQ_TOOL_MODEL=meta-llama/llama-4-scout-17b-16e-instruct  # tool calling (opcional override)
+GROQ_TOOL_MODEL=meta-llama/llama-4-scout-17b-16e-instruct  # tool calling
 DEMO_MODE=0                           # 1 para habilitar fallback de mock opt-in
 ```
 
@@ -99,14 +98,14 @@ Outputs CSV vão para `backend/data/cobertura/` (gitignored — efêmeros, regen
 
 ## Documentação
 
-- [`docs/TAPI - BTG.pdf`](docs/TAPI%20-%20BTG.pdf) — especificação oficial do parceiro
-- [`docs/SOLUCAO_TECNICA.md`](docs/SOLUCAO_TECNICA.md) — arquitetura, camadas, fontes, modelagem, decisões, agente, limitações
+- [`APRESENTACAO.md`](APRESENTACAO.md) — apresentação do projeto (arquitetura, exemplo de retorno, demo, encerramento)
+- [`docs/SOLUCAO_TECNICA.md`](docs/SOLUCAO_TECNICA.md) — arquitetura técnica completa, camadas, fontes, modelagem, decisões, agente, limitações
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — itens cortados conscientemente do v0, ordenados por impacto/esforço
 
 API docs interativas em http://localhost:8000/docs (Swagger UI) depois de subir o backend.
 
 ---
 
-## Licença
+## Autor
 
-Caso de estudo desenvolvido para o **Banco BTG Pactual** por [Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/).
+[Antônio Augusto Tavares Ribeiro André](https://www.linkedin.com/in/antonio-andr%C3%A9/)

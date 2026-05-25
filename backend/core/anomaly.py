@@ -1,7 +1,7 @@
 """Camada 2 — Detecção de anomalias estatísticas em ofertas RF.
 
 Decisão D12: regras estatísticas simples + thresholds auditáveis. Sem ML
-supervisionado, sem promessa de sofisticação que o prazo TAPI não comporta.
+supervisionado, sem promessa de sofisticação que o prazo do projeto não comporta.
 Anomalias em critérios `confianca: baixa` são marcadas indicativas (não
 acionáveis) pelo `opportunity.py` (D14.5) — overfitting narrativo bloqueado
 por construção.

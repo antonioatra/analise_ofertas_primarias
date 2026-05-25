@@ -1,4 +1,4 @@
-// Mock Data — Agente Inteligente de Ofertas Primárias (Case BTG Pactual)
+// Mock Data — Agente Inteligente de Ofertas Primárias
 // Espelho do schema Pydantic em backend/core/models.py
 
 // ============================================================
@@ -101,7 +101,7 @@ export function gerar_cenario_macro(): CenarioMacro {
       }
     ],
     eventos_proximos: [
-      { data: "2026-05-08", nome: "Kickoff TAPI · Banco BTG Pactual", relevancia: "alta" },
+      { data: "2026-05-08", nome: "Reunião institucional do projeto", relevancia: "alta" },
       { data: "2026-05-09", nome: "Divulgação IPCA Abril (IBGE)", relevancia: "alta" },
       { data: "2026-05-12", nome: "COPOM (decisão SELIC)", relevancia: "alta" },
       { data: "2026-05-14", nome: "Leilão LFT/NTN-B (Tesouro)", relevancia: "media" }
@@ -604,7 +604,7 @@ export function gerar_xai_drivers(taxa_final: number): XAIDriver[] {
 }
 
 // ============================================================
-// RENDA VARIÁVEL (escopo TAPI: "renda fixa e renda variável")
+// RENDA VARIÁVEL (escopo: "renda fixa e renda variável")
 // ============================================================
 
 export type TipoOfertaRV = 'IPO' | 'Follow-on' | 'Re-IPO' | 'Listagem BDR';
@@ -830,7 +830,7 @@ export function gerar_ofertas_rv(): OfertaRV[] {
 }
 
 // ============================================================
-// RELATÓRIO ANALÍTICO (TAPI: "relatórios analíticos com suporte
+// RELATÓRIO ANALÍTICO ("relatórios analíticos com suporte
 // quantitativo e interpretativo")
 // ============================================================
 

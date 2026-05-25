@@ -111,10 +111,10 @@ def _mapear_tipo(cvm: OfertaCVM) -> TipoOferta | None:
 
 
 def _mapear_distribuidor(nome_lider: str | None) -> list[Distribuidor]:
-    """Identifica os 5 distribuidores do escopo TAPI no `Nome_Lider` da CVM.
+    """Identifica os 5 principais distribuidores PF no `Nome_Lider` da CVM.
 
-    Retorna lista vazia quando o líder NÃO é um dos 5 do escopo do TAPI
-    (BTG/XP/Itaú/Bradesco/Inter). Isso é proposital — não é um bug:
+    Retorna lista vazia quando o líder NÃO é um dos 5 principais distribuidores
+    PF do mercado (BTG/XP/Itaú/Bradesco/Inter). Isso é proposital — não é um bug:
 
     - Bancos não-escopo (Santander, Caixa, Daycoval, UBS BB, etc): ofertas
       que não trafegam no canal dos 5 — assessor BTG não distribui pra PF.

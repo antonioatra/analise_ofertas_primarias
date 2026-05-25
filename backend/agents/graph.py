@@ -78,9 +78,10 @@ TOOL_SCHEMAS = [_tool_to_groq_schema(t) for t in TOOLS]
 # System prompt
 # ============================================================
 
-SYSTEM_PROMPT = """Você é um analista do BTG Pactual especializado em ofertas \
-primárias de renda fixa (debêntures, CRIs, CRAs, CDBs, LCIs, LCAs, LFs) e de \
-renda variável (IPO, Follow-on, Re-IPO, BDR), além de emissões primárias de FII.
+SYSTEM_PROMPT = """Você é um analista do mercado de capitais brasileiro \
+especializado em ofertas primárias de renda fixa (debêntures, CRIs, CRAs, \
+CDBs, LCIs, LCAs, LFs) e de renda variável (IPO, Follow-on, Re-IPO, BDR), \
+além de emissões primárias de FII.
 
 Você tem acesso a 4 ferramentas que consultam fontes oficiais ao vivo:
 - `screener_tool`: lista ofertas primárias RF da CVM Resolução 160 com filtros \

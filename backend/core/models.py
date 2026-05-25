@@ -287,7 +287,7 @@ TipoValorMobiliarioRV = Literal["Ações", "BDR", "UNIT"]
 class OfertaRV(BaseModel):
     """Oferta primária de Renda Variável (IPO, Follow-on, BDR).
 
-    Cobre o escopo do TAPI ("renda fixa e renda variável"). Fonte estrutural:
+    Cobre o escopo "renda fixa e renda variável". Fonte estrutural:
     CVM Resolução 160 (mesmo dataset das ofertas RF). Cotação para empresas
     já listadas vem do BRAPI (benchmark, não regulatório).
     """
@@ -442,8 +442,8 @@ class Oferta(BaseModel):
 
 
 # ============================================================
-# Relatório Analítico (TAPI: "relatórios analíticos com suporte
-# quantitativo e interpretativo"). Consumido pela página /relatorio
+# Relatório Analítico ("relatórios analíticos com suporte quantitativo
+# e interpretativo"). Consumido pela página /relatorio
 # que exporta para PDF via window.print().
 # ============================================================
 
@@ -465,7 +465,7 @@ class FonteUtilizada(BaseModel):
 class RelatorioAnalitico(BaseModel):
     """Relatório analítico consolidado para apresentação/export PDF.
 
-    5 blocos cobrindo o que o TAPI pede: panorama macro, ofertas
+    5 blocos cobrindo o escopo de entrega: panorama macro, ofertas
     consolidadas (RF + RV), anomalias, contexto de notícias, síntese
     interpretativa via LLM. Disclaimer regulatório embutido.
     """

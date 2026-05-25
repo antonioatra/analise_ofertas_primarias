@@ -184,7 +184,7 @@ def gerar_cenario_macro() -> CenarioMacro:
             ),
         ],
         eventos_proximos=[
-            EventoMacro(data=date(2026, 5, 8), nome="Kickoff TAPI · Banco BTG Pactual", relevancia="alta"),
+            EventoMacro(data=date(2026, 5, 8), nome="Reunião institucional do projeto", relevancia="alta"),
             EventoMacro(data=date(2026, 5, 9), nome="Divulgação IPCA Abril (IBGE)", relevancia="alta"),
             EventoMacro(data=date(2026, 5, 12), nome="COPOM (decisão SELIC)", relevancia="alta"),
             EventoMacro(data=date(2026, 5, 14), nome="Leilão LFT/NTN-B (Tesouro)", relevancia="media"),

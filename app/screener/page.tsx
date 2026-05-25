@@ -359,13 +359,13 @@ export default function ScreenerPage() {
                     {o.coordenador_canonico && (
                       // B6 — Pílula de coordenador canônico (cobre >80% das ofertas).
                       // Distinto de `distribuidor` (Literal fechado: BTG/XP/Itaú/Bradesco/Inter).
-                      // Quando `distribuidor=[]`, o líder não é dos 5 do escopo TAPI — mostrar
-                      // o canônico aqui evita que o usuário pense que falta dado.
+                      // Quando `distribuidor=[]`, o líder não é dos 5 principais distribuidores PF —
+                      // mostrar o canônico aqui evita que o usuário pense que falta dado.
                       <span
                         title={
                           (o.distribuidor && o.distribuidor.length > 0)
                             ? `Coordenador líder (canônico)`
-                            : `Coordenador líder: ${o.coordenador_canonico}. Fora dos 5 distribuidores do escopo TAPI (BTG/XP/Itaú/Bradesco/Inter).`
+                            : `Coordenador líder: ${o.coordenador_canonico}. Fora dos 5 principais distribuidores PF (BTG/XP/Itaú/Bradesco/Inter).`
                         }
                         style={{
                           display: 'inline-block', marginLeft: 6, padding: '1px 6px',

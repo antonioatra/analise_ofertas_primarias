@@ -1,6 +1,6 @@
 # Roadmap — Passos futuros
 
-> Itens conscientemente cortados do v0 para caber no prazo TAPI (28/05/2026), ordenados por relação **impacto/esforço**.
+> Itens conscientemente cortados do v0 para caber no prazo de entrega, ordenados por relação **impacto/esforço**.
 
 ## v1 — Primeiros 30 dias pós-entrega
 
@@ -61,9 +61,9 @@ Pipeline de prospecto é stateful local (SQLite + PDFs em filesystem + chave Gro
 
 Colinearidade conhecida entre critérios (tamanho ↔ score coordenador; gestora FII ↔ custos). Quando o agregador R160 acumular N≥50 por tipo, rodar correlação ex-post + ajuste de pesos. Pesos atuais foram escolhidos manualmente reconhecendo essa colinearidade.
 
-### 8. Scraping das vitrines (BTG, XP, Genial)
+### 8. Scraping das vitrines de distribuidores
 
-Hoje o universo cobre CVM R160 (ofertas reguladas). Para cobrir o que o assessor BTG efetivamente distribui ao cliente PF, precisamos cruzar com a vitrine BTG Investimentos + XP + Genial.
+Hoje o universo cobre CVM R160 (ofertas reguladas). Para cobrir o que cada distribuidor efetivamente oferece ao cliente PF, precisamos cruzar com as vitrines das principais corretoras (BTG Investimentos, XP, Genial, etc).
 
 - Playwright + parser dedicado por site
 - Match com R160 via CNPJ emissor + série + data de início
@@ -86,11 +86,11 @@ Hoje usa BRAPI como proxy. B3 tem boletim D-1 e COTAHIST (parser fixed-width). S
 
 ### 13. Sentiment analyzer com modelo treinado
 
-Hoje sentiment de notícia é via Groq llama-3.1-8b (-1 a +1 qualitativo). Modelo dedicado treinado em notícias financeiras BR (FinBERT pt-BR, ou fine-tune com dataset CVM IPE + comentários de cliente BTG) reduziria ruído e custo de inferência.
+Hoje sentiment de notícia é via Groq llama-3.1-8b (-1 a +1 qualitativo). Modelo dedicado treinado em notícias financeiras BR (FinBERT pt-BR, ou fine-tune com dataset CVM IPE + corpus de mercado) reduziria ruído e custo de inferência.
 
 ### 14. Vitrine de listados (`/fiis`, screener amplo de ações)
 
-Se o escopo do produto for expandido pós-TAPI para incluir mercado secundário amplo (não só ofertas primárias em distribuição), seria preciso uma camada nova: `connectors/b3/listados.py`, `core/screener_listados.py`, e telas `/fiis/listados` + `/acoes`. Mantido fora do v0 por aderência estrita ao TAPI.
+Se o escopo do produto for expandido para incluir mercado secundário amplo (não só ofertas primárias em distribuição), seria preciso uma camada nova: `connectors/b3/listados.py`, `core/screener_listados.py`, e telas `/fiis/listados` + `/acoes`. Mantido fora do v0 por aderência estrita ao escopo de ofertas primárias.
 
 ### 15. LangGraph tools — refactor cosmético
 
