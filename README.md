@@ -106,7 +106,6 @@ Outputs CSV vão para `backend/data/cobertura/` (gitignored — efêmeros, regen
 
 ## Documentação
 
-- [`APRESENTACAO.md`](APRESENTACAO.md) — apresentação do projeto (arquitetura, exemplo de retorno, demo, encerramento)
 - [`docs/SOLUCAO_TECNICA.md`](docs/SOLUCAO_TECNICA.md) — arquitetura técnica completa, camadas, fontes, modelagem, decisões, agente, limitações
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — itens cortados conscientemente do v0, ordenados por impacto/esforço
 

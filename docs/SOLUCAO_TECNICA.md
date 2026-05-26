@@ -443,7 +443,6 @@ Implementação via `src/components/VerFonte.tsx` + catálogo central `src/lib/f
 ```
 case/
 ├── README.md                          # Introdução + setup
-├── APRESENTACAO.md                    # Apresentação do projeto (capa, arquitetura, demo)
 ├── docs/
 │   ├── SOLUCAO_TECNICA.md             # Este documento
 │   └── ROADMAP.md                     # Passos futuros
