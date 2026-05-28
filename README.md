@@ -29,7 +29,7 @@ Em uma frase: transforma dados públicos dispersos sobre ofertas primárias em i
 - **Frontend**: Next.js 16 (App Router), React 19, TypeScript, Recharts
 - **Backend**: Python 3.11+, FastAPI, Pydantic v2
 - **Agente**: LangChain 1.x + LangGraph 1.x + Groq tool calling nativo
-- **LLM**: Groq (`llama-3.1-8b-instant` para síntese; `llama-4-scout-17b-16e-instruct` para tool calling; `llama-3.3-70b-versatile` para extração estruturada)
+- **LLM**: Groq (`llama-3.1-8b-instant` para síntese; `llama-4-scout-17b-16e-instruct` para tool calling) + extração estruturada via provider plugável (`llama-3.3-70b-versatile` no Groq como default, `gemini-2.5-flash` na prática — o free tier do Groq esgota ~9 prospectos/dia)
 - **Fontes oficiais**: CVM R160, CVM IPE, CVM Informe Mensal FII, BCB SGS, BCB Olinda, IBGE v3, COPOM, Tesouro, ANBIMA secundário, BRAPI, BrasilAPI/CNAE
 
 Detalhes em [`docs/SOLUCAO_TECNICA.md`](docs/SOLUCAO_TECNICA.md).

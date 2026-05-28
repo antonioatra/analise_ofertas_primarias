@@ -54,7 +54,7 @@ flowchart TB
     subgraph C2["Camada 2 — Pipeline de Prospecto"]
         Disc["Discovery · SRE REST CVM"]
         Down["Download · streaming + sha256 dedup"]
-        Ext["Extração · PyMuPDF + Groq 70B + instructor"]
+        Ext["Extração · PyMuPDF + LLM plugável (Groq 70B / Gemini Flash) + instructor"]
         Val["Validador · ranges + mutex schema"]
         DB[("SQLite · ProspectoPDF · ProspectoExtracao")]
     end
@@ -130,12 +130,12 @@ A ordem é preservada: tenta (1), se vazio tenta (2), se vazio tenta (3). Thrott
 
 **Etapa 3 — Extração de texto** (`core/pdf_extractor.py`). Primário: `pymupdf` (`fitz.open(path).get_text("text")` por página) — born-digital, rápido (3-5s para PDFs de 100+ páginas), preserva ordem natural do documento. Fallback: `pdfplumber` quando `pymupdf` retorna texto vazio (alguns PDFs têm camada de texto codificada de forma exótica). Não há OCR — PDFs de prospecto da CVM são born-digital. Cada PDF vira lista `[{numero, texto}]`. Em cima disso roda um seletor de páginas-chave por regex (`taxa de juros`, `remuneração`, `indexador`, `spread`, `cupom`, `lock-up`, `faixa indicativa`, `destinação dos recursos`) para reduzir o contexto passado ao LLM de ~80k tokens para ~10k, mantendo o que importa.
 
-**Etapa 4 — Extração estruturada** (`ml/extraction_client.py`). Groq `llama-3.3-70b-versatile` + biblioteca `instructor` (patch do `groq.Groq` com schemas Pydantic e retry automático em JSON mode). Schemas declarados em `core/prospecto_schemas.py`:
+**Etapa 4 — Extração estruturada** (`ml/extraction_client.py`). Provider plugável via `EXTRACTION_PROVIDER`: a biblioteca `instructor` patcha o client (`groq.Groq` ou `google-genai`) com schemas Pydantic e retry automático em JSON mode. O default de config é Groq `llama-3.3-70b-versatile`, mas o free tier do Groq esgota a cota diária de extração (TPD 100k tokens ÷ ~10k por prospecto ≈ 9/dia); por isso o batch que produziu a cobertura atual rodou em **Gemini 2.5 Flash** (free tier, TPM ~1M, absorve todo o backlog num passe). Schemas declarados em `core/prospecto_schemas.py`:
 
 - `TermosOfertaRF`: `taxa`, `indexador`, `prazo_meses`, `ticket_minimo`, `pagina_dos_termos`, `trecho_dos_termos` (até 500 chars).
 - `TermosEmissaoFII`: `volume`, `qtde_cotas`, `preco_emissao`, `taxa_adm_contratual`, `pagina`, `trecho`.
 
-Prompt do system instrui o LLM a retornar `None` quando o campo não aparece literalmente no texto. Temperatura 0.0. Throttle de 3s entre prospectos para respeitar TPM do free tier Groq.
+Prompt do system instrui o LLM a retornar `None` quando o campo não aparece literalmente no texto. Temperatura 0.0. Throttle entre prospectos: 3s no Groq, para respeitar o TPM de 12k do free tier; dispensável no Gemini, cujo TPM ~1M absorve o batch sem espaçamento.
 
 **Etapa 5 — Validação** (`core/prospecto_validador.py`). Gate de qualidade antes de aceitar a extração como válida:
 
@@ -287,13 +287,13 @@ User → LLM decide (com lista de tools no contexto)
 
 Antes de executar a tool, aplica coerção de tipos contra o schema declarado: string `"30"` vira `int 30` quando o campo é `integer`; `"true"` vira `bool True`. O resultado da tool é injetado como mensagem `role: "user"` com prefixo `[Resultado das ferramentas que você tentou chamar:]`, e o loop segue. Resultado: a UI nunca recebe 503 por falha de formato do LLM.
 
-**Política de modelos.** A solução usa três modelos Groq, cada um escolhido para uma tarefa específica:
+**Política de modelos.** A solução usa dois modelos Groq fixos (síntese e agente) e um provider plugável para a extração, cada um escolhido para uma tarefa específica:
 
 | Caso | Modelo | Por quê |
 |---|---|---|
 | Síntese textual, sentiment qualitativo de notícia, legendas do XAI | `llama-3.1-8b-instant` | Rápido (~150ms via LPU), free tier generoso (500k TPD), tamanho de saída ideal para 2-3 parágrafos |
 | Tool calling do agente | `meta-llama/llama-4-scout-17b-16e-instruct` | Llama 4 focado em agentic, respeita o canal `tool_calls` nativo de forma mais consistente que os 3.x; quota separada |
-| Extração estruturada de prospecto | `llama-3.3-70b-versatile` | Melhor cumprimento de schema Pydantic via `instructor` + JSON mode em texto técnico longo (100+ páginas de prospecto) |
+| Extração estruturada de prospecto | `llama-3.3-70b-versatile` (default) ou `gemini-2.5-flash` (provider plugável) | Melhor cumprimento de schema Pydantic via `instructor` + JSON mode em texto técnico longo. A cobertura atual foi produzida em Gemini Flash: o free tier do Groq esgota ~9 prospectos/dia (TPD 100k), o Gemini cobre o backlog num passe (TPM ~1M) |
 
 Variáveis de ambiente (espelho do `backend/.env.example`):
 
@@ -469,7 +469,7 @@ case/
 │   │                                  # relatorio, pdf_extractor, prospecto_pipeline,
 │   │                                  # prospecto_schemas, prospecto_validador
 │   ├── ml/                            # llm_client (Groq wrapper), xai_explainer, sentiment_analyzer,
-│   │                                  # extraction_client (instructor + Groq 70B)
+│   │                                  # extraction_client (instructor + Groq 70B / Gemini Flash)
 │   ├── agents/
 │   │   ├── graph.py                   # Loop ReAct LLM-driven
 │   │   ├── state.py                   # AgentState (LangGraph)
@@ -503,6 +503,7 @@ case/
 | `anomaly.py` usa regras estatísticas + thresholds, não ML supervisionado | Amostra brasileira (IPO N < 20/ano) inviabiliza ML; cada métrica derivada expõe `amostra` e `confianca`; anomalias em `confianca: baixa` marcadas "indicativa, não acionável" |
 | Cotação FII no paywall BRAPI desde 22/05/2026 | UI trata `cotacao_atual: null` como opcional; VP da cota vem do Informe Mensal CVM e alimenta o critério "Prêmio/desconto vs VP" do scoring |
 | R160 não publica taxa/indexador/prazo de RF | Pipeline de prospecto extrai os termos; ausência → caminho heurístico (estimativa por tipo + curva DI) com selo `taxa_estimada` propagado até a UI |
+| Cobertura de extração: 21 ofertas com taxa real do PDF hoje (10 RF + 11 FII, 0 RV) | Dos 202 documentos R160 baixados, só 32 são prospectos com termos econômicos (o resto é anúncio de início, sem taxa); o seletor de páginas por regex barra ~23 prospectos válidos — gargalo atual é o recall do localizador, não a cota do LLM. Demais ofertas caem no caminho heurístico com selo `taxa_estimada`. Migração para Gemini (TPM ~1M) permite alimentar o PDF inteiro e dispensar o pré-corte por regex |
 | Taxa adm de FII via proxy (`Taxa_Adm_Pagar/PL × 12`) | Calibrada empiricamente (p50 = 0,60%a.a. bate com a faixa real do mercado); banner explicativo na tela de emissões FII |
 | Colinearidade entre critérios (tamanho ↔ score coordenador; gestora FII ↔ custos) | Pesos escolhidos manualmente reconhecendo a colinearidade; refinamento via PCA + ajuste de pesos fica para v1 quando N ≥ 50 por tipo |
 | Amostra pequena em métricas RV (Z-score com N < 20 carrega ruído) | Cada métrica derivada expõe `amostra` e `confianca` no payload; `SeloConfianca` na UI propaga o grau |
